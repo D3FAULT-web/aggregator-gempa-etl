@@ -4,11 +4,11 @@ Proyek Ujian Akhir Semester Gasal 2026/2027 – Mata Kuliah **Komputasi Berbasis
 Program Studi S2 Informatika, Fakultas Teknik, Universitas Negeri Surabaya
 
 ## Anggota Kelompok & Pembagian Peran
-| Nama | NIM | Peran | Tanggung Jawab |
-| :--- | :--- | :--- | :--- |
-| **Oky Dwi Prasetyo** | 26051905034 | Ketua – Arsitektur & Messaging | Desain kanal |
-| **Calycha Irmalia Kurniasari** | 26051905016 | Anggota 1 – Extract | Reader/parser |
-| **Adisaputra Zidha Noorizki** | 26051905014 | Anggota 2 – Transform & Load | Normal |
+| Nama | NIM | Peran |
+| :--- | :--- | :--- |
+| **Oky Dwi Prasetyo** | 26051905034 | Arsitektur & Messaging |
+| **Calycha Irmalia Kurniasari** | 26051905016 | Anggota 1 – Extract & Parser |
+| **Adisaputra Zidha Noorizki** | 26051905014 | Anggota 2 – Transform & Load |
 
 ## Struktur Direktori
 - `compose.yml`, `Dockerfile`, `requirements.txt`: Konfigurasi layanan kontainer Doc
