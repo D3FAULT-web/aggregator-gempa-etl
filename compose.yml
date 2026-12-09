@@ -1,0 +1,110 @@
+﻿services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: kbj_rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: kbj_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: gempa_etl
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gempa_etl"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  scheduler:
+    build: .
+    container_name: kbj_scheduler
+    command: python -m src.scheduler
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  extract-bmkg:
+    build: .
+    command: python -m src.extract_worker --source bmkg
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  extract-usgs:
+    build: .
+    command: python -m src.extract_worker --source usgs
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  extract-gdacs:
+    build: .
+    command: python -m src.extract_worker --source gdacs
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  archive-worker:
+    build: .
+    command: python -m src.archive_worker
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  transform-worker:
+    build: .
+    command: python -m src.transform_worker
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  load-worker:
+    build: .
+    command: python -m src.load_worker
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  alert-worker:
+    build: .
+    command: python -m src.alert_worker
+    env_file: .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  rabbitmq_data:
+  pg_data:
