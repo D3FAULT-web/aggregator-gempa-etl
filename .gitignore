@@ -1,0 +1,17 @@
+﻿# Python & Jupyter
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Konfigurasi & Dataset Lokal
+.env
+data/*.json
+data/*.csv
+data/*.xml
+
+# Sistem Operasi
+.DS_Store
+Thumbs.db
