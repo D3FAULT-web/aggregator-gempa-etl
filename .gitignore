@@ -1,4 +1,4 @@
-﻿# Python & Jupyter
+# Python & Jupyter
 __pycache__/
 *.py[cod]
 *$py.class
@@ -15,3 +15,7 @@ data/*.xml
 # Sistem Operasi
 .DS_Store
 Thumbs.db
+
+# Dashboard Vercel (Node.js)
+dashboard/node_modules/
+dashboard/dist/

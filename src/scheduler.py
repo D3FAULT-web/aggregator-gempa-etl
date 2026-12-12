@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from apscheduler.schedulers.blocking import BlockingScheduler
 from src.common.rabbitmq import (
     EXCHANGE_JOBS,
@@ -21,11 +21,11 @@ def dispatch_job(source: str) -> None:
         publish_message(ch, EXCHANGE_JOBS, routing_key=source, payload=job_payload)
         print(f"[Scheduler] Job '{source}' diterbitkan pada {job_payload['triggered_at']}")
     finally:
-        conn.close()
+        if conn.is_open:
+            conn.close()
 
 
 if __name__ == "__main__":
-    # Pastikan seluruh topologi RabbitMQ terbentuk saat scheduler menyala
     init_conn = get_connection()
     setup_topology(init_conn.channel())
     init_conn.close()
