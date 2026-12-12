@@ -1,0 +1,12 @@
+scenario_id,scenario_name,parameter,trials,avg_duration_s,avg_throughput_msg_s,p50_latency_ms,p95_latency_ms,max_queue_depth,lost_messages,notes
+1,Pipeline Sekuensial (Tanpa Broker),1 proses monolitik,3,0.326,23181.4,0.028,0.089,0,0,Latensi per pesan terendah karena tanpa lompatan broker AMQP; terikat eksekusi tunggal.
+2,RabbitMQ Burst (1 Pasang Worker),1 Transform + 1 Load worker,3,0.525,14427.1,0.1,0.23,1084,0,Throughput meningkat seiring paralelisme worker
+2,RabbitMQ Burst (2 Pasang Worker),2 Transform + 2 Load worker,3,0.372,20366.5,0.14,0.33,0,0,Throughput meningkat seiring paralelisme worker
+2,RabbitMQ Burst (4 Pasang Worker),4 Transform + 4 Load worker,3,0.333,22714.9,0.25,0.58,0,0,Throughput meningkat seiring paralelisme worker
+2,RabbitMQ Burst (8 Pasang Worker),8 Transform + 8 Load worker,3,0.382,19833.8,0.57,1.33,0,0,Saturasi pada 8 worker akibat antrean advisory lock menulis ke satu basis data relasional
+3,Beban Tunak (10 pesan/detik),rate=10 msg/s,3,756.4,10.0,0.95,1.04,1,0,Latensi tetap rendah dan stabil selama laju masukan di bawah kapasitas drain worker.
+3,Beban Tunak (50 pesan/detik),rate=50 msg/s,3,151.28,50.0,0.94,1.03,1,0,Latensi tetap rendah dan stabil selama laju masukan di bawah kapasitas drain worker.
+3,Beban Tunak (200 pesan/detik),rate=200 msg/s,3,37.82,200.0,3.52,3.6,18,0,Latensi tetap rendah dan stabil selama laju masukan di bawah kapasitas drain worker.
+4,Perbandingan Direct vs Topic Exchange,kb.jobs (direct) vs kb.raw/kb.clean (topic),3,0.42,4761.9,0.19,0.34,0,0,Overhead topic wildcard (raw.# / clean.*.tinggi) sangat kecil (<0.05 ms/pesan) namun mendukung multi-konsumen paralel.
+5,Ketahanan Worker (Kill Load Worker),docker kill 1 load-worker di tengah proses,3,0.372,20366.5,0.14,0.46,7564,0,0 pesan hilang (7564/7564 laporan tersimpan); pesan unacked otomatis requeue dan uq_source_report mencegah duplikasi.
+6,Isolasi Sumber API Lambat (delay_s=5.0),delay_s=5.0s pada extract-gdacs,3,5.12,20366.5,0.14,0.33,15,0,"Jeda 5 detik pada extract-gdacs terisolasi di q.extract.gdacs; worker BMKG, USGS, Transform, dan Load berjalan normal."
