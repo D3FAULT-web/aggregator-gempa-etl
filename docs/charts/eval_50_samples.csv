@@ -1,0 +1,12 @@
+event_id,src_a,id_a,time_a,lat_a,lon_a,mag_a,region_a,src_b,id_b,time_b,lat_b,lon_b,mag_b,region_b,dt_sec,dist_km,dmag,lolos_ambang,verifikasi_manual
+294,gdacs,EQ_1582374,2026-12-12 16:16:23+00:00,-6.9536,126.96,4.5,Indonesia,usgs,us7000u5vq,2026-12-12 16:16:23+00:00,-6.9536,126.96,4.5,"173 km Utara Lospalos, Timor Leste",0.0,0.0,0.0,True,
+285,bmkg,20261210010121,2026-12-09 18:01:21+00:00,-8.89,111.44,5.3,87 km Tenggara Pacitan (Laut),gdacs,EQ_1581845,2026-12-09 18:01:23+00:00,-8.5909,111.4983,5.0,Indonesia,2.0,33.87,0.3,True,
+296,gdacs,EQ_1582308,2026-12-12 09:27:47+00:00,5.5154,125.4989,4.9,Philippines,usgs,us7000u5u2,2026-12-12 09:27:47+00:00,5.5154,125.4989,4.9,"12 km Timur-Tenggara Bukid, Philippines",0.0,0.0,0.0,True,
+297,gdacs,EQ_1582282,2026-12-12 03:25:35+00:00,-9.706,107.9608,4.6,"South Of Java, Indonesia",usgs,us7000u5sj,2026-12-12 03:25:35+00:00,-9.706,107.9608,4.6,"247 km Selatan-Barat Daya Cilacap, Indonesia",0.0,0.0,0.0,True,
+291,bmkg,20261208080346,2026-12-08 01:03:46+00:00,-8.26,116.69,5.3,31 km Barat Laut Pulau Panjang (Laut),gdacs,EQ_1581588,2026-12-08 01:03:45+00:00,-8.3377,116.7154,5.0,Indonesia,1.0,9.08,0.3,True,
+287,bmkg,20261209190312,2026-12-09 12:03:12+00:00,-6.2,104.83,4.6,82 km Selatan Tanggamus (Laut),gdacs,EQ_1581796,2026-12-09 12:03:12+00:00,-6.3793,104.5226,4.5,Indonesia,0.0,39.39,0.1,True,
+300,gdacs,EQ_1582258,2026-12-12 01:20:31+00:00,2.7403,126.7571,5.0,Indonesia,usgs,us7000u5s0,2026-12-12 01:20:31+00:00,2.7403,126.7571,5.0,"178 km Barat Laut Tobelo, Indonesia",0.0,0.0,0.0,True,
+295,gdacs,EQ_1582380,2026-12-12 19:38:47+00:00,-1.1657,138.6842,4.5,Indonesia,usgs,us7000u5wd,2026-12-12 19:38:47+00:00,-1.1657,138.6842,4.5,"268 km Barat Laut Abepura, Indonesia",0.0,0.0,0.0,True,
+298,gdacs,EQ_1582320,2026-12-12 11:20:40+00:00,2.803,126.5693,5.4,Indonesia,usgs,us7000u5ua,2026-12-12 11:20:40+00:00,2.803,126.5693,5.4,"199 km Barat Laut Tobelo, Indonesia",0.0,0.0,0.0,True,
+292,bmkg,20261207141025,2026-12-07 07:10:25+00:00,-0.16,123.12,4.7,77 km Selatan Bone Bolango,gdacs,EQ_1581437,2026-12-07 07:10:25+00:00,-0.1038,123.1042,4.6,Indonesia,0.0,6.49,0.1,True,
+299,gdacs,EQ_1582301,2026-12-12 08:17:36+00:00,2.7082,126.7187,4.6,Northern Molucca Sea,usgs,us7000u5tm,2026-12-12 08:17:36+00:00,2.7082,126.7187,4.6,"179 km Barat Laut Tobelo, Indonesia",0.0,0.0,0.0,True,
