@@ -18,6 +18,7 @@ const SEV_COLOR: Record<number, string> = {
 const W = 920;
 const H = 360;
 const SEV_LABEL = ['Rendah', 'Sedang', 'Tinggi'];
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const LAND = land as Array<{ c: string; p: number[][] }>;
 
 function EpicenterMap({
@@ -156,6 +157,17 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
     [snapshot.events]
   );
   const alerts = usePaged(snapshot.alerts, 6);
+  // rentang kolom per tahun untuk label sumbu: [tahun, kolom awal, jumlah bulan]
+  const years = useMemo(() => {
+    const out: Array<[string, number, number]> = [];
+    snapshot.monthly_summary.forEach((m, i) => {
+      const y = m.month.slice(0, 4);
+      const last = out[out.length - 1];
+      if (last && last[0] === y) last[2] += 1;
+      else out.push([y, i, 1]);
+    });
+    return out;
+  }, [snapshot.monthly_summary]);
   const s = snapshot.summary;
 
   return (
@@ -204,61 +216,70 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
         </CardBody>
       </Card>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader
-            title="Kejadian per bulan"
-            description="Batang terang: semua kejadian. Batang gelap: yang dicatat lebih dari satu lembaga."
-            actions={<Chip>{num(snapshot.monthly_summary.length)} bulan</Chip>}
-          />
-          <CardBody>
-            <div className="flex h-56 items-end gap-1.5 overflow-x-auto pb-1" aria-label="Grafik kejadian per bulan">
-              {snapshot.monthly_summary.map((m) => {
-                const totalH = Math.max(8, Math.round((m.total_events / maxMonthly) * 170));
-                const multiH = Math.max(3, Math.round((m.multi_source_confirmed / maxMonthly) * 170));
-                return (
-                  <div key={m.month} className="flex min-w-[26px] flex-1 flex-col items-center">
-                    <span className="mb-1 font-mono text-[10px] tabular-nums text-slate-500">{m.total_events}</span>
-                    <div
-                      className="relative flex w-full max-w-[22px] items-end justify-center rounded-t-md bg-slate-200"
-                      style={{ height: `${totalH}px` }}
-                      title={`${m.month}: ${m.total_events} kejadian, ${m.multi_source_confirmed} lintas lembaga, M maks ${m.max_magnitude}`}
-                    >
-                      <div className="w-full rounded-t-md bg-slate-900" style={{ height: `${multiH}px` }} />
+      <Card>
+        <CardHeader
+          title="Kejadian per bulan"
+          description="Batang terang: semua kejadian. Batang gelap: yang dicatat lebih dari satu lembaga. Arahkan kursor ke batang untuk angka lengkapnya."
+          actions={<Chip>{num(snapshot.monthly_summary.length)} bulan</Chip>}
+        />
+        <CardBody>
+          <div className="overflow-x-auto">
+            <div
+              className="grid min-w-[560px] items-end gap-1"
+              style={{ gridTemplateColumns: `repeat(${snapshot.monthly_summary.length}, minmax(0, 1fr))` }}
+              aria-label="Grafik kejadian per bulan"
+            >
+              {snapshot.monthly_summary.map((m) => (
+                <div key={m.month} className="flex flex-col items-center"
+                  title={`${m.month}: ${m.total_events} kejadian, ${m.multi_source_confirmed} lintas lembaga, M maks ${m.max_magnitude}`}>
+                  <div className="flex h-52 w-full flex-col items-center justify-end">
+                    <span className="mb-1 font-mono text-[11px] tabular-nums text-slate-500">{m.total_events}</span>
+                    <div className="flex w-full items-end rounded-t-md bg-slate-200" style={{ height: `${Math.max(3, (m.total_events / maxMonthly) * 176)}px` }}>
+                      <div className="w-full rounded-t-md bg-slate-900" style={{ height: `${m.total_events ? (m.multi_source_confirmed / m.total_events) * 100 : 0}%` }} />
                     </div>
-                    <span className="mt-2 font-mono text-[10px] tabular-nums text-slate-500">{m.month.slice(2)}</span>
                   </div>
-                );
-              })}
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Peringatan tingkat tinggi"
-            description={<>Diterima antrean q.alert lewat binding <code>clean.*.tinggi</code>.</>}
-            actions={<Chip>{num(s.alerts_count)} alert</Chip>}
-          />
-          <CardBody>
-            <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200">
-              {alerts.rows.map((a) => (
-                <li key={a.alert_id} className="px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-[14px] font-semibold">M{num(a.magnitude, 1)}</span>
-                    <SevBadge sev={a.severity} />
-                  </div>
-                  <div className="mt-1 text-[13px] font-medium leading-snug">{a.region}</div>
-                  <div className="mt-1 font-mono text-xs text-slate-500">
-                    {a.source.toUpperCase()} · {formatUtcTimestamp(a.event_time).slice(0, 16)}
-                  </div>
-                </li>
+                </div>
               ))}
-            </ul>
-            <Pagination {...alerts} unit="alert" />
-          </CardBody>
-        </Card>
-      </div>
+              {snapshot.monthly_summary.map((m) => (
+                <div key={`l-${m.month}`} className="mt-2 text-center text-[11px] font-medium text-slate-600">
+                  {BULAN[Number(m.month.slice(5, 7)) - 1]}
+                </div>
+              ))}
+              {years.map(([y, start, span]) => (
+                <div key={y} className="mx-0.5 mt-2 border-t-2 border-slate-300 pt-1 text-center text-xs font-semibold text-slate-700"
+                  style={{ gridColumn: `${start + 1} / span ${span}` }}>
+                  {y}
+                </div>
+              ))}
+            </div>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Peringatan tingkat tinggi"
+          description={<>Kejadian bertingkat tinggi yang diterima antrean q.alert lewat binding <code>clean.*.tinggi</code>, terbaru lebih dulu.</>}
+          actions={<Chip>{num(s.alerts_count)} alert</Chip>}
+        />
+        <CardBody>
+          <ul className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {alerts.rows.map((a) => (
+              <li key={a.alert_id} className="flex flex-col rounded-2xl border border-slate-200 p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-lg font-semibold">M{num(a.magnitude, 1)}</span>
+                  <SevBadge sev={a.severity} />
+                </div>
+                <div className="mt-2 grow text-[14px] font-medium leading-snug">{a.region}</div>
+                <div className="mt-3 font-mono text-xs text-slate-500">
+                  {a.source.toUpperCase()} · {formatUtcTimestamp(a.event_time).slice(0, 16)} UTC
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Pagination {...alerts} unit="alert" />
+        </CardBody>
+      </Card>
     </Page>
   );
 }

@@ -91,14 +91,14 @@ export function TopologyBenchView({ snapshot }: TopologyBenchViewProps) {
         />
         <CardBody>
           <Table
-            minWidth={1040}
+            minWidth={840}
             head={
               <>
                 <th className={TH}>Skenario</th>
                 <th className={TH}>Parameter</th>
                 <th className={TH_R}>Durasi</th>
                 <th className={TH_R}>Throughput</th>
-                <th className={TH_R}>p50 / p95</th>
+                <th className={TH_R}>Latensi</th>
                 <th className={TH_R}>Hilang</th>
                 <th className={TH}>Catatan</th>
               </>
@@ -114,10 +114,15 @@ export function TopologyBenchView({ snapshot }: TopologyBenchViewProps) {
                 <td className={TD_R}>{b.avg_duration_s ? `${num(b.avg_duration_s, 2)} dtk` : '-'}</td>
                 <td className={TD_R}>{b.avg_throughput_msg_s ? `${num(b.avg_throughput_msg_s, 1)}/dtk` : '-'}</td>
                 <td className={TD_R}>
-                  {b.p50_latency_ms || b.p95_latency_ms ? `${num(b.p50_latency_ms, 1)} / ${num(b.p95_latency_ms, 1)} ms` : <span className="font-sans text-slate-400">tidak diukur</span>}
+                  {b.p50_latency_ms || b.p95_latency_ms ? (
+                    <>
+                      <div>p50 {num(b.p50_latency_ms, 1)} ms</div>
+                      <div className="text-slate-500">p95 {num(b.p95_latency_ms, 1)} ms</div>
+                    </>
+                  ) : <span className="font-sans text-slate-400">tidak diukur</span>}
                 </td>
                 <td className={`${TD_R} font-semibold text-emerald-700`}>{num(b.lost_messages)}</td>
-                <td className={`${TD} min-w-[16rem] text-slate-600`}>{b.notes}</td>
+                <td className={`${TD} min-w-[13rem] text-slate-600`}>{b.notes}</td>
               </tr>
             ))}
           </Table>

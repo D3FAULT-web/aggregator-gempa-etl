@@ -32,6 +32,11 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  /* path dan perintah panjang boleh patah di mana saja, jangan melebarkan halaman */
+  code {
+    overflow-wrap: anywhere;
+  }
 }
 
 html {
