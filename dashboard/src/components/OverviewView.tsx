@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import type { EtlSnapshot, SeverityLevel } from '../types/etl';
+import { useMemo, useState, type MouseEvent } from 'react';
+import type { EtlSnapshot, MapPointTuple, SeverityLevel } from '../types/etl';
+import land from '../data/land_indonesia.json';
 import { filterMapPoints, formatUtcTimestamp, projectToMapSvg } from '../utils/seismicUtils';
 
 interface OverviewViewProps {
@@ -13,6 +14,132 @@ const SEV_COLOR: Record<number, string> = {
   2: '#DC2626',
 };
 
+const W = 920;
+const H = 360;
+const SEV_LABEL = ['Rendah', 'Sedang', 'Tinggi'];
+const LAND = land as Array<{ c: string; p: number[][] }>;
+
+function EpicenterMap({
+  points, loadedIds, onInspectEvent,
+}: { points: MapPointTuple[]; loadedIds: Set<number>; onInspectEvent: (id: number) => void }) {
+  const [hover, setHover] = useState<MapPointTuple | null>(null);
+
+  const landPaths = useMemo(
+    () =>
+      LAND.map((ring) => ({
+        id: ring.c === 'Indonesia',
+        d: ring.p.map(([lon, lat], i) => {
+          const { x, y } = projectToMapSvg(lat, lon, W, H, 24);
+          return `${i ? 'L' : 'M'}${x} ${y}`;
+        }).join('') + 'Z',
+      })),
+    []
+  );
+  const projected = useMemo(() => points.map((pt) => ({ pt, ...projectToMapSvg(pt[0], pt[1], W, H, 24) })), [points]);
+
+  const onMove = (e: MouseEvent<SVGSVGElement>) => {
+    const svg = e.currentTarget;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    let best: (typeof projected)[number] | null = null;
+    let bestD = 100; // radius 10 unit SVG, dikuadratkan
+    for (const q of projected) {
+      const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+      // pilih yang terdekat; bila sama dekat, utamakan magnitudo lebih besar
+      if (d < bestD || (best && d === bestD && q.pt[2] > best.pt[2])) {
+        best = q;
+        bestD = d;
+      }
+    }
+    setHover(best ? best.pt : null);
+  };
+
+  const hp = hover ? projectToMapSvg(hover[0], hover[1], W, H, 24) : null;
+  const canOpen = hover ? loadedIds.has(hover[6]) : false;
+
+  return (
+    <div className="relative mt-4 overflow-hidden rounded-xl border border-slate-200 bg-sky-50/60">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className={`block h-auto w-full ${canOpen ? 'cursor-pointer' : ''}`}
+        role="img"
+        aria-label="Peta sebaran episenter gempa Indonesia. Arahkan kursor ke titik untuk detail."
+        data-testid="epicenter-map-svg"
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+        onClick={() => hover && canOpen && onInspectEvent(hover[6])}
+      >
+        <defs>
+          <clipPath id="map-area"><rect x="0" y="0" width={W} height={H} /></clipPath>
+        </defs>
+        <g clipPath="url(#map-area)">
+          {landPaths.map((l, i) => (
+            <path key={i} d={l.d} fill={l.id ? '#e7e5e4' : '#f1f0ee'} stroke={l.id ? '#a8a29e' : '#d6d3d1'} strokeWidth="0.6" />
+          ))}
+        </g>
+        {[95, 105, 115, 125, 135].map((lon) => {
+          const p = projectToMapSvg(-2, lon, W, H, 24);
+          return (
+            <text key={lon} x={p.x} y={H - 6} textAnchor="middle" fontSize="10" fill="#71717a" fontFamily="Geist Mono">
+              {lon}°BT
+            </text>
+          );
+        })}
+        {[5, 0, -5, -10].map((lat) => {
+          const p = projectToMapSvg(lat, 115, W, H, 24);
+          return (
+            <text key={lat} x={6} y={p.y + 3} fontSize="10" fill="#71717a" fontFamily="Geist Mono">
+              {lat === 0 ? '0°' : lat > 0 ? `${lat}°LU` : `${-lat}°LS`}
+            </text>
+          );
+        })}
+        {projected.map(({ pt, x, y }, idx) => {
+          const isHigh = pt[3] === 2;
+          const isMulti = pt[4] > 1;
+          return (
+            <circle
+              key={idx}
+              cx={x}
+              cy={y}
+              r={isHigh ? 4.2 : isMulti ? 2.6 : 1.8}
+              fill={SEV_COLOR[pt[3]] ?? '#0284C7'}
+              fillOpacity={isHigh ? 0.9 : isMulti ? 0.7 : 0.45}
+              stroke={pt[4] === 3 ? '#18181b' : 'none'}
+              strokeWidth={pt[4] === 3 ? 0.9 : 0}
+            />
+          );
+        })}
+        {hp && <circle cx={hp.x} cy={hp.y} r={8} fill="none" stroke="#18181b" strokeWidth="1.5" />}
+      </svg>
+
+      {hover && hp && (
+        <div
+          className="pointer-events-none absolute z-10 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg"
+          style={{
+            left: `${(hp.x / W) * 100}%`,
+            top: `${(hp.y / H) * 100}%`,
+            transform: `translate(${hp.x > W * 0.65 ? 'calc(-100% - 12px)' : '12px'}, ${hp.y > H * 0.55 ? 'calc(-100% - 12px)' : '12px'})`,
+          }}
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono text-base font-semibold">M{hover[2].toFixed(1)}</span>
+            <span className="rounded-full px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: SEV_COLOR[hover[3]] }}>
+              {SEV_LABEL[hover[3]]}
+            </span>
+          </div>
+          <div className="mt-1 text-[13px] font-medium leading-snug text-slate-900">{hover[8] || 'Wilayah tidak tersedia'}</div>
+          <div className="mt-1 font-mono text-slate-500">{hover[7]} UTC</div>
+          <div className="mt-0.5 font-mono text-slate-500">{hover[0].toFixed(2)}, {hover[1].toFixed(2)} · {hover[5]}</div>
+          <div className="mt-2 border-t border-slate-100 pt-2 text-slate-600">
+            Dicatat {hover[4]} lembaga{canOpen ? ' · klik untuk detail' : ''}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
   const [mapSeverity, setMapSeverity] = useState<'all' | SeverityLevel>('all');
   const [multiOnly, setMultiOnly] = useState(false);
@@ -21,6 +148,8 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
     () => filterMapPoints(snapshot.map_points, mapSeverity, multiOnly),
     [snapshot.map_points, mapSeverity, multiOnly]
   );
+
+  const loadedIds = useMemo(() => new Set(snapshot.events.map((e) => e.event_id)), [snapshot.events]);
 
   const maxMonthly = useMemo(
     () => Math.max(...snapshot.monthly_summary.map((m) => m.total_events), 1),
@@ -99,7 +228,7 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
               Sebaran Episenter Wilayah Indonesia (1 Des 2024 - 30 Nov 2026)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              Kotak batas 11,5 LS - 6,5 LU dan 94,5 - 141,5 BT · Menampilkan {visiblePoints.length.toLocaleString('id-ID')} dari {snapshot.map_points.length.toLocaleString('id-ID')} kejadian terpadu
+              Arahkan kursor ke titik untuk melihat detail · Menampilkan {visiblePoints.length.toLocaleString('id-ID')} dari {snapshot.map_points.length.toLocaleString('id-ID')} kejadian terpadu
             </p>
           </div>
 
@@ -136,58 +265,7 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
           </div>
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
-          <svg
-            viewBox="0 0 920 360"
-            className="h-auto w-full block"
-            role="img"
-            aria-label="Peta sebaran titik episenter gempa Indonesia"
-            data-testid="epicenter-map-svg"
-          >
-            {/* Coordinate Gridlines */}
-            {[95, 105, 115, 125, 135].map((lon) => {
-              const p = projectToMapSvg(-2, lon, 920, 360, 24);
-              return (
-                <g key={`lon-${lon}`}>
-                  <line x1={p.x} y1={24} x2={p.x} y2={336} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="3 3" />
-                  <text x={p.x} y={352} textAnchor="middle" fontSize="10" fill="#64748B" fontFamily="IBM Plex Mono">
-                    {lon}°E
-                  </text>
-                </g>
-              );
-            })}
-            {[5, 0, -5, -10].map((lat) => {
-              const p = projectToMapSvg(lat, 115, 920, 360, 24);
-              return (
-                <g key={`lat-${lat}`}>
-                  <line x1={24} y1={p.y} x2={896} y2={p.y} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="3 3" />
-                  <text x={18} y={p.y + 3} textAnchor="end" fontSize="10" fill="#64748B" fontFamily="IBM Plex Mono">
-                    {lat}°
-                  </text>
-                </g>
-              );
-            })}
-
-            {visiblePoints.map((pt, idx) => {
-              const { x, y } = projectToMapSvg(pt[0], pt[1], 920, 360, 24);
-              const isHigh = pt[3] === 2;
-              const isMulti = pt[4] > 1;
-              const radius = isHigh ? 4.2 : isMulti ? 2.6 : 1.7;
-              return (
-                <circle
-                  key={idx}
-                  cx={x}
-                  cy={y}
-                  r={radius}
-                  fill={SEV_COLOR[pt[3]] ?? '#0284C7'}
-                  fillOpacity={isHigh ? 0.9 : isMulti ? 0.65 : 0.4}
-                  stroke={pt[4] === 3 ? '#0F172A' : 'none'}
-                  strokeWidth={pt[4] === 3 ? 0.9 : 0}
-                />
-              );
-            })}
-          </svg>
-        </div>
+        <EpicenterMap points={visiblePoints} loadedIds={loadedIds} onInspectEvent={onInspectEvent} />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
           <div className="flex flex-wrap items-center gap-4">
@@ -199,6 +277,9 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-600" /> Rendah
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full border border-slate-900" /> Tercatat 3 lembaga
             </span>
           </div>
           {topMultiEvent && (

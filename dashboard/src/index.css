@@ -1,24 +1,41 @@
 @import "tailwindcss";
 
+/* Identitas Lindu: netral zinc + oranye magma. slate dipetakan ulang agar semua halaman ikut tanpa menyentuh tiap komponen. */
 @theme {
-  --color-accent: #0369a1;
-}
-
-html {
-  scroll-behavior: smooth;
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --color-accent: #e4572e;
+  --color-accent-soft: #fdeee8;
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e4e4e7;
+  --color-slate-300: #d4d4d8;
+  --color-slate-400: #a1a1aa;
+  --color-slate-500: #71717a;
+  --color-slate-600: #52525b;
+  --color-slate-700: #3f3f46;
+  --color-slate-800: #27272a;
+  --color-slate-900: #18181b;
 }
 
 @layer base {
   body {
-    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
   }
 
   code,
   pre,
   .font-mono {
-    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 .tabular-nums {

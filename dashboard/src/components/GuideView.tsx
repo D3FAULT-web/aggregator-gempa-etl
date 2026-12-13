@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, Check, Copy } from 'lucide-react';
-import type { EtlSnapshot } from '../types/etl';
+import { useMemo, type ReactNode } from 'react';
+import type { EtlSnapshot, TraceReport } from '../types/etl';
 import { formatUtcTimestamp } from '../utils/seismicUtils';
 
 export type TabKey = 'guide' | 'overview' | 'events' | 'nlp' | 'topology';
@@ -10,383 +9,603 @@ interface GuideViewProps {
   onNavigate: (tab: TabKey, eventId?: number) => void;
 }
 
-const fmt = (n: number | undefined) => (n ?? 0).toLocaleString('id-ID');
+const fmt = (n: number | undefined | null, d = 0) =>
+  (n ?? 0).toLocaleString('id-ID', { maximumFractionDigits: d, minimumFractionDigits: d });
 
-const SOURCES = [
-  {
-    name: 'BMKG',
-    role: 'Sumber resmi nasional',
-    format: 'JSON bersarang',
-    access: 'Feed langsung data.bmkg.go.id (15 gempa dirasakan terakhir) + arsip 2 tahun darcien/gempa_bumi',
-    text: 'Wilayah dan Dirasakan, bahasa Indonesia',
-    key: 'bmkg' as const,
-  },
-  {
-    name: 'USGS',
-    role: 'Pembanding seismik independen',
-    format: 'CSV datar',
-    access: 'FDSN Event Web Service, kotak Indonesia, M ≥ 2,5, diunduh per bulan',
-    text: 'place, bahasa Inggris ("123 km SSW of Tobelo")',
-    key: 'usgs' as const,
-  },
-  {
-    name: 'GDACS',
-    role: 'Informasi dampak (memakai shakemap USGS)',
-    format: 'XML RSS ber-namespace + GeoJSON',
-    access: 'RSS 7 hari + API geteventlist/SEARCH',
-    text: 'Judul peringatan, level Green/Orange/Red, penduduk terpapar',
-    key: 'gdacs' as const,
-  },
+const NAME: Record<string, string> = { bmkg: 'BMKG', usgs: 'USGS', gdacs: 'GDACS' };
+
+// Kolom mentah yang benar-benar dibaca Transform; sisanya ditampilkan pudar.
+const USED: Record<string, string[]> = {
+  bmkg: ['earthquakeAt', 'latitude', 'longitude', 'magnitude', 'depthInKm', 'locationInIndonesian', 'feltOnStations', 'bmkgEarthquakeId'],
+  usgs: ['time', 'latitude', 'longitude', 'depth', 'mag', 'id', 'place'],
+  gdacs: ['eventtype', 'eventid', 'name', 'htmldescription', 'alertlevel'],
+};
+
+const RAW_TEXT: Record<string, string> = { bmkg: 'locationInIndonesian', usgs: 'place', gdacs: 'htmldescription' };
+
+const CLEAN_FIELDS: Array<[string, string]> = [
+  ['source_id', 'ID lembaga'],
+  ['event_time', 'Waktu UTC'],
+  ['lat', 'Lintang'],
+  ['lon', 'Bujur'],
+  ['depth_km', 'Kedalaman km'],
+  ['magnitude', 'Magnitudo'],
+  ['region', 'Wilayah (NLP)'],
+  ['mmi_max', 'MMI maks'],
+  ['tsunami', 'Tsunami'],
+  ['event_type', 'Jenis'],
+  ['severity', 'Tingkat'],
 ];
 
-const FLOW = [
-  { who: 'Scheduler', file: 'src/scheduler.py', what: 'APScheduler menerbitkan job tiap 5 / 10 / 15 menit (BMKG / USGS / GDACS).', via: 'kb.jobs · direct', tab: 'topology' as TabKey },
-  { who: 'Extract worker', file: 'src/extract_worker.py', what: 'Satu worker per sumber: ambil HTTP, parse sesuai format, pecah jadi 1 pesan per rekaman.', via: 'kb.raw · topic raw.<sumber>.<format>', tab: 'guide' as TabKey },
-  { who: 'Archive worker', file: 'src/archive_worker.py', what: 'Menyimpan salinan mentah setiap pesan ke raw_archive (JSONB) sebagai jejak audit.', via: 'q.archive (raw.#)', tab: 'overview' as TabKey },
-  { who: 'Transform worker', file: 'src/transform_worker.py', what: 'Skema 12 field, waktu ke UTC, NLP lokasi dan MMI, validasi, severity. Data rusak ke q.dead dengan alasan.', via: 'kb.clean · topic clean.<jenis>.<tingkat>', tab: 'nlp' as TabKey },
-  { who: 'Load worker', file: 'src/load_worker.py', what: 'Entity matching antar-lembaga lalu simpan idempoten ke events dan event_reports.', via: 'q.load (clean.#)', tab: 'events' as TabKey },
-  { who: 'Alert worker', file: 'src/alert_worker.py', what: 'Hanya menerima kejadian tingkat tinggi lewat wildcard, dicatat ke tabel alerts.', via: 'q.alert (clean.*.tinggi)', tab: 'overview' as TabKey },
-];
+/* ---------- potongan tampilan ---------- */
 
-const TABLES = [
-  { name: 'raw_archive', what: 'Pesan mentah apa adanya (JSONB). Tanpa kunci unik: setiap replay tercatat, karena fungsinya jejak audit.' },
-  { name: 'event_reports', what: 'Satu baris per laporan lembaga. Kunci unik (source, source_id) membuat polling atau replay ulang menambah 0 baris.' },
-  { name: 'events', what: 'Satu baris per gempa nyata. Laporan beda lembaga digabung bila selisih ≤ 120 detik, ≤ 150 km, dan ≤ 0,8 magnitudo.' },
-  { name: 'alerts', what: 'Kejadian tingkat tinggi (M ≥ 6, MMI ≥ VI, tsunami, atau GDACS Orange/Red). Dicatat per laporan.' },
-  { name: 'v_daily_earthquake_summary', what: 'View ringkasan harian khusus gempa: jumlah, magnitudo maksimum, dan yang terkonfirmasi lebih dari satu lembaga.' },
-];
-
-const STEPS = [
-  { title: 'Siapkan perangkat', note: 'Git, Docker Desktop (Engine running), Python 3.12.', cmd: 'git clone https://github.com/D3FAULT-web/aggregator-gempa-etl\ncd aggregator-gempa-etl\nCopy-Item .env.example .env\npip install -r requirements.txt jupyterlab' },
-  { title: 'Nyalakan semua layanan', note: '10 kontainer: RabbitMQ, PostgreSQL, scheduler, 3 extract, archive, transform, load, alert.', cmd: 'docker compose up -d --build\ndocker compose ps' },
-  { title: 'Buka RabbitMQ UI', note: 'http://localhost:15672, login guest / guest. Tab Exchanges (4) dan Queues (8).', cmd: 'start http://localhost:15672' },
-  { title: 'Putar ulang data 2 tahun', note: '7.576 rekaman dikirim ke kb.raw dalam beberapa detik; pantau antrean naik lalu turun.', cmd: 'python -m src.replay --mode burst' },
-  { title: 'Cek hasil di database', note: 'Jumlah kejadian, laporan, dan yang lintas lembaga.', cmd: 'docker exec -it kbj_postgres psql -U postgres -d gempa_etl -c "SELECT count(*) FROM events;"' },
-  { title: 'Jalankan notebook', note: 'Notebook 00 sampai 05 berisi kode sumber (%%writefile), hasil, dan benchmark.', cmd: 'python run_all_notebooks.py' },
-  { title: 'Matikan', note: 'Data tetap tersimpan. Jangan pakai -v kecuali ingin menghapus isi database.', cmd: 'docker compose down' },
-];
-
-const DEMO = [
-  { min: '1', who: 'Oky', title: 'Masalah', say: 'Satu gempa dilaporkan berbeda oleh BMKG, USGS, dan GDACS: format, bahasa, zona waktu, dan angkanya tidak sama.', show: 'Bagian 3 halaman ini (contoh satu gempa)', tab: 'guide' as TabKey, anchor: 'simpan' },
-  { min: '2', who: 'Oky', title: 'Kanal pesan', say: 'Binding, route (direct), dan topic exchange beserta alasan pemilihannya.', show: 'RabbitMQ UI tab Exchanges, lalu halaman Kanal & Benchmark', tab: 'topology' as TabKey },
-  { min: '2', who: 'Calycha', title: 'Extract', say: 'Empat format dibaca lewat kode, lalu replay burst: antrean q.transform naik dan turun.', show: 'Bagian 1 halaman ini, terminal replay, RabbitMQ UI tab Queues', tab: 'guide' as TabKey, anchor: 'ambil' },
-  { min: '2', who: 'Adisaputra', title: 'Transform', say: 'Teks lokasi dan MMI diurai; data tidak valid ditolak dengan alasan, tidak dibuang diam-diam.', show: 'Halaman NLP & Antrean Mati', tab: 'nlp' as TabKey },
-  { min: '2', who: 'Adisaputra', title: 'Load dan ketahanan', say: 'Entity matching, idempotensi, worker dimatikan: 0 data hilang.', show: 'Halaman Kejadian & Pencocokan', tab: 'events' as TabKey },
-  { min: '1', who: 'Oky', title: 'Benchmark', say: 'Kapan RabbitMQ lebih unggul dan kapan sekuensial lebih cepat, beserta penyebabnya.', show: 'Halaman Kanal & Benchmark', tab: 'topology' as TabKey },
-];
-
-const QA = [
-  { q: 'Mana binding, route, dan topic exchange-nya?', a: 'kb.jobs direct (route per sumber), kb.raw dan kb.clean topic dengan binding raw.#, clean.#, clean.*.tinggi.', tab: 'topology' as TabKey },
-  { q: 'Apakah ekstraksinya benar-benar berkala?', a: 'Ya, scheduler APScheduler 5/10/15 menit; terlihat di log scheduler dan grafik message rates kb.jobs.', tab: 'topology' as TabKey },
-  { q: 'Formatnya apa saja dan bagaimana dibaca?', a: 'JSON bersarang, CSV, XML ber-namespace, GeoJSON; masing-masing punya parser di extract_worker.py.', tab: 'guide' as TabKey },
-  { q: 'NLP-nya seperti apa? Kenapa tidak pakai model?', a: 'Berbasis aturan (regex + kamus arah/MMI). Teksnya pendek dan teratur, aturan bisa dijelaskan dan diukur.', tab: 'nlp' as TabKey },
-  { q: 'Bagaimana tahu dua laporan itu gempa yang sama?', a: 'Waktu ≤ 120 detik, jarak haversine ≤ 150 km, Δmagnitudo ≤ 0,8, hanya antar-lembaga agar gempa susulan tidak tergabung.', tab: 'events' as TabKey },
-  { q: 'Kalau worker atau database mati, datanya hilang?', a: 'Tidak. Ack manual setelah commit; pesan yang belum di-ack kembali ke antrean. Saat database mati, pesan di-requeue, bukan dibuang.', tab: 'events' as TabKey },
-  { q: 'Kalau replay dua kali, datanya dobel?', a: 'Tidak. Kunci unik (source, source_id) di event_reports; hanya raw_archive yang bertambah karena jejak audit.', tab: 'events' as TabKey },
-  { q: 'Apa manfaat RabbitMQ dibanding sekuensial?', a: 'Lihat 6 skenario benchmark: penskalaan worker, beban tunak, isolasi sumber lambat, dan 0 data hilang saat worker mati.', tab: 'topology' as TabKey },
-];
-
-const LIMITS = [
-  'Kotak koordinat Indonesia berbentuk persegi: gempa Filipina, Malaysia, dan Timor Leste ikut masuk, sementara beberapa gempa dekat perbatasan (bujur 141,9 dekat Jayapura) tertolak luar_wilayah.',
-  'GDACS memakai shakemap USGS, sehingga diposisikan sebagai informasi dampak, bukan pengukuran seismik ketiga.',
-  'Nilai lat/lon/magnitudo di tabel events diambil dari laporan yang datang pertama.',
-  'Alert dicatat per laporan: satu gempa tinggi dari dua lembaga menghasilkan dua baris alert.',
-  'Tingkat kepentingan adalah aturan internal untuk routing, bukan peringatan dini resmi.',
-];
-
-function CopyBox({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setDone(true);
-      window.setTimeout(() => setDone(false), 1500);
-    } catch {
-      setDone(false);
+function Seismogram({ points }: { points: EtlSnapshot['map_points'] }) {
+  // map_points urut terbaru dulu; dibalik agar kiri = Des 2024. Tiap ember = magnitudo terbesar.
+  const path = useMemo(() => {
+    const series = [...points].reverse().map((p) => p[2]);
+    const buckets = 420;
+    const size = Math.max(1, Math.ceil(series.length / buckets));
+    let d = 'M0 40';
+    for (let i = 0; i * size < series.length; i++) {
+      const m = Math.max(...series.slice(i * size, (i + 1) * size));
+      const amp = Math.max(0.6, (m - 2.5) ** 2 * 1.35);
+      const x = (i + 0.5) * (1000 / buckets);
+      d += ` L${x.toFixed(1)} ${(40 - amp * (i % 2 ? -1 : 1)).toFixed(1)}`;
     }
-  };
+    return d + ' L1000 40';
+  }, [points]);
   return (
-    <div className="relative mt-2 rounded-md bg-slate-900 text-slate-100">
-      <button
-        type="button"
-        onClick={copy}
-        aria-label="Salin perintah"
-        className="absolute right-2 top-2 inline-flex items-center gap-1 rounded bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20"
-      >
-        {done ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-        {done ? 'Tersalin' : 'Salin'}
-      </button>
-      <pre className="overflow-x-auto p-3 pr-20 text-xs leading-relaxed"><code>{text}</code></pre>
+    <figure>
+      <svg viewBox="0 0 1000 80" preserveAspectRatio="none" className="h-16 w-full text-accent" role="img" aria-label="Magnitudo terbesar per periode, Desember 2024 sampai November 2026">
+        <line x1="0" y1="40" x2="1000" y2="40" stroke="white" strokeOpacity="0.15" />
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <figcaption className="mt-1 flex justify-between gap-4 text-[11px] text-slate-400">
+        <span>Des 2024</span>
+        <span className="text-center">Gelombang ini data asli: magnitudo terbesar tiap ±1,7 hari dari {fmt(points.length)} kejadian</span>
+        <span>Nov 2026</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function Step({ id, num, title, lead, children, aside, more }: {
+  id: string; num: string; title: string; lead: string; children: ReactNode; aside: ReactNode; more?: ReactNode;
+}) {
+  return (
+    <section id={id} className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+      <div className="flex items-center gap-3">
+        <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-accent px-2 text-sm font-semibold text-white">{num}</span>
+        <span className="text-sm font-medium text-slate-500">{lead}</span>
+      </div>
+      <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h2>
+      <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="space-y-3 text-[15px] leading-relaxed text-slate-700">
+          {children}
+          {more && <div className="pt-1">{more}</div>}
+        </div>
+        <div className="min-w-0">{aside}</div>
+      </div>
+    </section>
+  );
+}
+
+function Panel({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+      <div className="border-b border-slate-200 px-4 py-2 font-mono text-[11px] text-slate-500">{label}</div>
+      <div className="overflow-x-auto p-4">{children}</div>
     </div>
   );
 }
 
-function SectionTitle({ id, num, title, lead }: { id: string; num: string; title: string; lead: string }) {
+function Proof({ children }: { children: ReactNode }) {
   return (
-    <div id={id} className="scroll-mt-20">
-      <div className="text-xs font-semibold text-accent">Bagian {num}</div>
-      <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{title}</h2>
-      <p className="mt-1 max-w-3xl text-sm text-slate-600">{lead}</p>
+    <div className="rounded-xl bg-accent-soft px-4 py-3 text-sm text-slate-800">
+      <span className="font-semibold text-accent">Bukti saat demo · </span>
+      {children}
     </div>
   );
 }
+
+function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-300 px-4 text-sm font-medium hover:border-slate-900">
+      {children} <span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
+function RawPayload({ r }: { r: TraceReport }) {
+  const used = USED[r.source] ?? [];
+  return (
+    <Panel label={`${NAME[r.source]} · ${r.format.toUpperCase()} · routing key ${r.raw_routing_key}`}>
+      <dl className="font-mono text-[12px] leading-[1.7]">
+        {Object.entries(r.raw).map(([k, v]) => {
+          const on = used.includes(k);
+          return (
+            <div key={k} className={`grid grid-cols-[10rem_minmax(0,1fr)] gap-3 ${on ? 'text-slate-900' : 'text-slate-400'}`}>
+              <dt className="truncate">{k}</dt>
+              <dd className="break-words">
+                {on ? <mark className="rounded bg-amber-100 px-1 text-slate-900">{String(v)}</mark> : String(v)}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </Panel>
+  );
+}
+
+/* ---------- halaman ---------- */
 
 export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
   const s = snapshot.summary;
-  const trace = useMemo(
-    () =>
-      snapshot.events.find((e) => e.source_count === 3 && e.severity === 'tinggi') ??
-      snapshot.events.find((e) => e.source_count === 3),
-    [snapshot.events]
+  const t = snapshot.trace;
+  const ev = useMemo(() => (t ? snapshot.events.find((e) => e.event_id === t.event_id) : undefined), [snapshot.events, t]);
+  const traceAlerts = useMemo(
+    () => (t ? snapshot.alerts.filter((a) => t.reports.some((r) => r.clean.source_id === a.source_id)) : []),
+    [snapshot.alerts, t]
   );
+  const bmkg = t?.reports.find((r) => r.source === 'bmkg');
+  const usgs = t?.reports.find((r) => r.source === 'usgs');
 
-  const seq = snapshot.benchmarks.find((b) => b.scenario_id === 1);
-  const scaled = snapshot.benchmarks.filter((b) => b.scenario_id === 2);
-  const bestScaled = scaled.reduce<(typeof scaled)[number] | undefined>(
-    (best, b) => (!best || b.avg_throughput_msg_s > best.avg_throughput_msg_s ? b : best),
-    undefined
-  );
-  const kill = snapshot.benchmarks.find((b) => b.scenario_id === 5);
+  const bench = snapshot.benchmarks;
+  const seq = bench.find((b) => b.scenario_id === 1);
+  const burst = bench.filter((b) => b.scenario_id === 2);
+  const b1 = burst[0];
+  const b8 = burst[burst.length - 1];
+  const steady200 = bench.find((b) => b.scenario_id === 3 && b.parameter.includes('200'));
+  const kill = bench.find((b) => b.scenario_id === 5);
+  const slow = bench.find((b) => b.scenario_id === 6);
+  const nlp = snapshot.nlp.stats;
 
-  const stages = [
-    { label: 'Rekaman mentah 2 tahun', value: s.raw_total, sub: `BMKG ${fmt(s.raw_by_source.bmkg)} · USGS ${fmt(s.raw_by_source.usgs)} · GDACS ${fmt(s.raw_by_source.gdacs)}` },
-    { label: 'Ditolak ke q.dead', value: s.dead_count, sub: Object.entries(s.dead_by_reason).map(([k, v]) => `${k} ${fmt(v)}`).join(' · ') },
-    { label: 'Laporan tersimpan', value: s.clean_reports_count, sub: 'event_reports, idempoten' },
-    { label: 'Kejadian tunggal', value: s.events_count, sub: 'events setelah matching' },
-    { label: 'Lintas lembaga', value: s.multi_source_confirmed_count, sub: `2 lembaga ${fmt(s.two_source_count)} · 3 lembaga ${fmt(s.three_source_count)}`, hi: true },
+  const funnel: Array<[string, number, string]> = [
+    ['Rekaman mentah', s.raw_total, 'BMKG, USGS, GDACS · 2 tahun'],
+    ['Ditolak dengan alasan', s.dead_count, 'ke q.dead'],
+    ['Laporan tersimpan', s.clean_reports_count, 'event_reports'],
+    ['Kejadian unik', s.events_count, 'setelah dicocokkan'],
+    ['Dikonfirmasi >1 lembaga', s.multi_source_confirmed_count, `${fmt(s.three_source_count)} oleh ketiganya`],
   ];
 
-  const toc = [
-    ['ambil', '1. Pengambilan data'],
-    ['kerja', '2. Cara sistem bekerja'],
-    ['simpan', '3. Penyimpanan'],
-    ['replikasi', '4. Replikasi'],
-    ['demo', '5. Alur demo'],
-    ['tanya', 'Jika dosen bertanya'],
+  const lessons: Array<[string, string, string]> = [
+    [
+      'Laporan dari lembaga berbeda tersimpan sebagai kejadian terpisah: satu gempa muncul berkali-kali dan angka "lintas sumber" bernilai 0.',
+      'Pencocokan antar-lembaga dengan tiga syarat sekaligus (waktu, jarak, magnitudo) dan kunci per jendela waktu agar dua worker tidak membuat kejadian ganda.',
+      `${fmt(s.multi_source_confirmed_count)} kejadian terkonfirmasi lebih dari satu lembaga.`,
+    ],
+    [
+      'Grafik menunjukkan multi-worker lebih lambat dari sekuensial, tanpa penjelasan.',
+      'Beban yang sama (7.576 pesan), 3 kali ulang, dilaporkan apa adanya termasuk target yang tidak tercapai.',
+      seq && b1 && b8
+        ? `Sekuensial ${fmt(seq.avg_throughput_msg_s, 1)} pesan/dtk; RabbitMQ ${fmt(b1.avg_throughput_msg_s, 1)} (1 pasang) sampai ${fmt(b8.avg_throughput_msg_s, 1)} (8 pasang). Target 200/dtk hanya tercapai ${fmt(steady200?.avg_throughput_msg_s, 1)}.`
+        : 'Lihat Kanal & benchmark.',
+    ],
+    [
+      'Dashboard publik punya tombol "reset DB" dan "kosongkan antrean".',
+      'Dashboard hanya membaca snapshot. Operasi yang menghapus data hanya dari notebook.',
+      'Tidak ada tombol yang bisa mengubah data dari internet.',
+    ],
+    [
+      'Saat database mati, pesan dianggap rusak dan dibuang.',
+      'Gangguan database dibedakan dari data rusak: pesan dikembalikan ke antrean.',
+      `Diuji dengan mematikan PostgreSQL saat replay; worker dimatikan paksa: ${fmt(kill?.lost_messages)} pesan hilang.`,
+    ],
+    [
+      'Pengurai teks lokasi gagal diam-diam pada variasi penulisan nyata.',
+      'Pola NLP diuji ke seluruh data asli, yang gagal diperbaiki dan diberi unit test.',
+      `${fmt(nlp.bmkg_wilayah_parsed)} dari ${fmt(nlp.bmkg_total)} teks Wilayah BMKG terurai.`,
+    ],
+  ];
+
+  const faq: Array<[string, ReactNode, TabKey?]> = [
+    ['Mana binding, route, dan topic exchange-nya?', <>kb.jobs bertipe direct (route per lembaga). kb.raw dan kb.clean bertipe topic dengan binding <code>raw.#</code>, <code>clean.#</code>, dan <code>clean.*.tinggi</code>. kb.dlx bertipe fanout ke q.dead. Lihat bagian 02.</>, 'topology'],
+    ['Apakah pengambilannya benar-benar berkala?', <>Ya. APScheduler mengirim job tiap 5, 10, dan 15 menit. Terlihat di <code>docker compose logs scheduler</code> dan grafik message rate kb.jobs di RabbitMQ UI.</>],
+    ['Format data apa saja yang dibaca?', <>JSON bersarang (BMKG), CSV (USGS), XML RSS ber-namespace dan GeoJSON (GDACS). Masing-masing punya parser di <code>src/extract_worker.py</code>.</>],
+    ['NLP-nya seperti apa? Kenapa tidak pakai model?', <>Berbasis aturan: pola teks dan kamus arah serta skala MMI. Teks lembaga pendek dan teratur, jadi aturan bisa dijelaskan dan diukur: {fmt(nlp.bmkg_wilayah_parsed)}/{fmt(nlp.bmkg_total)} Wilayah BMKG dan {fmt(nlp.usgs_place_parsed)}/{fmt(nlp.usgs_total)} place USGS terurai.</>, 'nlp'],
+    ['Bagaimana tahu dua laporan itu gempa yang sama?', <>Selisih waktu ≤ 120 detik, jarak ≤ 150 km, selisih magnitudo ≤ 0,8, dan harus dari lembaga berbeda. Bila ada beberapa kandidat, dipilih skor selisih terkecil. Lihat bagian 04.</>, 'events'],
+    ['Kalau worker atau database mati, datanya hilang?', <>Tidak. Pesan baru di-ack setelah tersimpan, jadi pesan worker yang mati kembali ke antrean. Saat database mati, pesan dikembalikan ke antrean, bukan dibuang. Benchmark skenario 5: {fmt(kill?.lost_messages)} pesan hilang.</>, 'topology'],
+    ['Kalau replay dijalankan dua kali, datanya dobel?', <>Tidak. Kunci unik (source, source_id) di event_reports. Hanya raw_archive yang bertambah karena memang jejak audit.</>],
+    ['Apa untungnya RabbitMQ dibanding sekuensial?', <>Bisa diskalakan ({seq && b8 ? `${fmt(seq.avg_throughput_msg_s, 1)} → ${fmt(b8.avg_throughput_msg_s, 1)} pesan/dtk` : 'lihat benchmark'}), lembaga yang lambat tidak menahan yang lain, dan tahan worker mati. Harganya: latensi per pesan lebih tinggi saat antrean menumpuk.</>, 'topology'],
+    ['Apa keterbatasan sistem ini?', <>Kotak koordinat Indonesia berbentuk persegi, jadi gempa Filipina dan Timor Leste ikut masuk. GDACS memakai shakemap USGS, jadi bukan pengukuran independen ketiga. Nilai di tabel events diambil dari laporan pertama. Tingkat kepentingan adalah aturan internal, bukan peringatan dini resmi.</>],
+  ];
+
+  const steps: Array<[string, string]> = [
+    ['Salin repo dan siapkan konfigurasi', 'git clone https://github.com/D3FAULT-web/aggregator-gempa-etl\ncd aggregator-gempa-etl\nCopy-Item .env.example .env'],
+    ['Nyalakan 10 kontainer (perlu Docker Desktop)', 'docker compose up -d --build'],
+    ['Pasang pustaka Python (3.12)', 'pip install -r requirements.txt jupyterlab'],
+    ['Putar ulang data 2 tahun', 'python -m src.replay --mode burst'],
+    ['Cek database; antrean di localhost:15672 (guest/guest)', 'docker exec -it kbj_postgres psql -U postgres -d gempa_etl -c "SELECT count(*) FROM events;"'],
+    ['Jalankan semua notebook', 'python run_all_notebooks.py'],
+  ];
+
+  const demo: Array<[string, string, string, string]> = [
+    ['0:00', 'Oky', 'Masalah: satu gempa, tiga catatan berbeda', 'Halaman ini, bagian 01'],
+    ['1:00', 'Oky', 'Kanal pesan: route, binding, topic', 'RabbitMQ UI, Exchanges · bagian 02'],
+    ['3:00', 'Calycha', 'Extract dan replay burst: antrean naik lalu turun', 'Terminal + RabbitMQ UI, Queues'],
+    ['5:00', 'Adisaputra', 'Transform, NLP, dan data yang ditolak', 'Bagian 03 · NLP & data ditolak'],
+    ['7:00', 'Adisaputra', 'Pencocokan, idempotensi, worker dimatikan', 'Bagian 04–05 · Kejadian'],
+    ['9:00', 'Oky', 'Benchmark: kapan RabbitMQ unggul, kapan tidak', 'Kanal & benchmark'],
   ];
 
   return (
-    <div className="space-y-12">
-      {/* Hero: kesimpulan dulu */}
-      <section className="rounded-xl bg-slate-900 p-6 text-white sm:p-8">
-        <div className="text-xs font-semibold text-sky-200">UAS Komputasi Berbasis Jaringan · Kelompok 4</div>
-        <h1 className="mt-2 max-w-4xl text-3xl font-bold leading-tight sm:text-4xl">
-          Satu gempa, tiga lembaga, satu catatan: {fmt(s.raw_total)} laporan mentah menjadi {fmt(s.events_count)} kejadian, {fmt(s.multi_source_confirmed_count)} di antaranya terkonfirmasi lintas lembaga.
+    <article className="space-y-6">
+      {/* Pembuka */}
+      <header className="overflow-hidden rounded-3xl bg-slate-900 p-6 text-white sm:p-10">
+        <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs text-slate-200">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" /> UAS Komputasi Berbasis Jaringan · Kelompok 4
+        </div>
+        <h1 className="mt-5 max-w-4xl text-[34px] font-semibold leading-[1.1] tracking-tight sm:text-5xl">
+          Tiga lembaga mencatat gempa yang sama dengan cara berbeda. <span className="text-accent">Lindu menyatukannya.</span>
         </h1>
-        <p className="mt-3 max-w-3xl text-sm text-slate-300">
-          Pipeline ETL berjadwal di Python mengambil data gempa BMKG, USGS, dan GDACS (Des 2024 sampai Nov 2026), menyalurkannya lewat RabbitMQ, menyeragamkan teksnya dengan NLP berbasis aturan, lalu menyatukannya di PostgreSQL.
+        <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-slate-300">
+          BMKG menulis dalam bahasa Indonesia dan JSON, USGS dalam bahasa Inggris dan CSV, GDACS dalam XML dengan level peringatan. Waktu,
+          koordinat, bahkan magnitudonya sering berbeda. Lindu mengambil ketiganya secara berkala, mengalirkannya lewat RabbitMQ,
+          menyeragamkan teksnya, lalu memutuskan laporan mana yang sebenarnya gempa yang sama.
         </p>
-        <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-5">
-          {stages.map((st, i) => (
-            <div key={st.label} className={`rounded-lg p-3 ${st.hi ? 'bg-accent text-white' : 'bg-white/10'}`}>
-              <div className="text-[11px] text-slate-200">{i + 1}. {st.label}</div>
-              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">{fmt(st.value)}</div>
-              <div className="mt-1 text-[11px] leading-snug text-slate-300">{st.sub}</div>
-            </div>
-          ))}
-        </div>
-        <nav aria-label="Daftar isi panduan" className="mt-6 flex flex-wrap gap-2">
-          {toc.map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="rounded-full border border-white/25 px-3 py-1.5 text-xs hover:bg-white/10">
-              {label}
-            </a>
-          ))}
-        </nav>
-      </section>
 
-      {/* 1. Pengambilan data */}
-      <section className="space-y-4">
-        <SectionTitle id="ambil" num="1" title="Data diambil dari tiga lembaga, dua cara" lead="Cara berkala: scheduler memicu extract worker mengambil data terbaru. Cara historis: pembangkit trafik (src/replay.py) memutar ulang arsip 2 tahun yang tersimpan di data/raw/, dalam mode burst atau laju tetap." />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {SOURCES.map((src) => (
-            <div key={src.name} className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="text-lg font-bold text-slate-900">{src.name}</div>
-                <div className="font-mono text-sm tabular-nums text-slate-600">{fmt(s.raw_by_source[src.key])} rekaman</div>
-              </div>
-              <div className="text-xs text-slate-500">{src.role}</div>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div><dt className="text-xs text-slate-500">Format</dt><dd className="font-medium text-slate-800">{src.format}</dd></div>
-                <div><dt className="text-xs text-slate-500">Akses</dt><dd className="text-slate-700">{src.access}</dd></div>
-                <div><dt className="text-xs text-slate-500">Teks untuk NLP</dt><dd className="text-slate-700">{src.text}</dd></div>
-              </dl>
-            </div>
-          ))}
-        </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700">
-          <span className="font-semibold text-slate-900">Jadwal berkala:</span> BMKG tiap 5 menit, USGS tiap 10 menit (query 1 hari terakhir), GDACS tiap 15 menit. Feed GDACS bersifat global, sehingga disaring ke kotak Indonesia (11,5 LS sampai 6,5 LU, 94,5 sampai 141,5 BT) sejak di Extract.
-        </div>
-      </section>
-
-      {/* 2. Cara bekerja */}
-      <section className="space-y-4">
-        <SectionTitle id="kerja" num="2" title="Setiap tahap adalah worker terpisah yang hanya bicara lewat RabbitMQ" lead="Karena terpisah, tahap yang lambat atau mati tidak menghentikan tahap lain, dan Transform maupun Load bisa digandakan tanpa mengubah kode. Pesan baru dihapus dari antrean (ack) setelah berhasil disimpan." />
-        <ol className="space-y-3">
-          {FLOW.map((f, i) => (
-            <li key={f.who} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 font-mono text-sm font-semibold text-white">{i + 1}</div>
-              <div className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="font-semibold text-slate-900">{f.who} <span className="ml-1 font-mono text-xs font-normal text-slate-500">{f.file}</span></div>
-                  <span className="rounded bg-sky-50 px-2 py-0.5 font-mono text-[11px] text-sky-800">{f.via}</span>
-                </div>
-                <p className="mt-1 text-sm text-slate-700">{f.what}</p>
-              </div>
+        <ol className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-white/10 md:grid-cols-5">
+          {funnel.map(([label, value, sub], i) => (
+            <li key={label} className={`p-4 ${i === funnel.length - 1 ? 'bg-accent' : 'bg-slate-900'}`}>
+              <div className="text-xs text-slate-300">{label}</div>
+              <div className="mt-1 font-mono text-2xl font-medium tabular-nums sm:text-[28px]">{fmt(value)}</div>
+              <div className="mt-0.5 text-xs text-slate-300/80">{sub}</div>
             </li>
           ))}
         </ol>
-        <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-          <span className="font-semibold">Jalur gagal:</span> pesan rusak atau tidak valid dikirim ke <code>kb.dlx</code> (fanout) lalu <code>q.dead</code> beserta alasannya (luar_wilayah, waktu_masa_depan, bukan_gempa, format_rusak). Bila database sedang mati, pesan dikembalikan ke antrean, bukan dibuang.
-        </div>
-        <button type="button" onClick={() => onNavigate('topology')} className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline">
-          Detail topologi 4 exchange dan 8 queue <ArrowRight className="h-4 w-4" />
-        </button>
-      </section>
 
-      {/* 3. Penyimpanan */}
-      <section className="space-y-4">
-        <SectionTitle id="simpan" num="3" title="Disimpan bertingkat: mentah, laporan, lalu satu kejadian" lead="PostgreSQL 16 menyimpan empat tabel dan satu view. Advisory lock per jendela 10 menit mencegah dua Load worker membuat kejadian ganda untuk gempa yang sama." />
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
-          {TABLES.map((t) => (
-            <div key={t.name} className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="font-mono text-sm font-semibold text-slate-900">{t.name}</div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">{t.what}</p>
-            </div>
-          ))}
+        <div className="mt-8">
+          <Seismogram points={snapshot.map_points} />
         </div>
-        {trace && (
-          <div className="rounded-lg border border-slate-200 bg-white">
-            <div className="border-b border-slate-200 p-4">
-              <div className="text-xs font-semibold text-accent">Contoh satu gempa dilacak</div>
-              <div className="mt-1 text-lg font-bold text-slate-900">
-                M {trace.magnitude} · {trace.region}
-              </div>
-              <div className="text-xs text-slate-500">
-                {formatUtcTimestamp(trace.event_time)} · event_id {trace.event_id} · severity {trace.severity} · {trace.source_count} lembaga digabung menjadi 1 baris events
-              </div>
+      </header>
+
+      {/* Navigasi bagian */}
+      <nav aria-label="Bagian halaman" className="sticky top-[68px] z-30 -mx-1 flex gap-1 overflow-x-auto rounded-full border border-slate-200 bg-white/90 p-1 backdrop-blur md:top-[60px]">
+        {[
+          ['ambil', '01 Diambil'], ['antre', '02 Diantrekan'], ['seragam', '03 Diseragamkan'], ['cocok', '04 Dicocokkan'],
+          ['simpan', '05 Disimpan'], ['pelajaran', 'Pembeda'], ['faq', 'FAQ'], ['jalankan', 'Replikasi'], ['demo', 'Alur demo'],
+        ].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="whitespace-nowrap rounded-full px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      {t && ev && (
+        <div className="flex flex-col gap-1 rounded-2xl border border-accent/30 bg-accent-soft px-5 py-4 sm:flex-row sm:items-center sm:gap-3">
+          <span className="text-sm font-medium text-accent">Kita ikuti satu gempa dari awal sampai akhir</span>
+          <span className="text-[17px] font-semibold">
+            M{fmt(ev.magnitude, 1)} · {ev.region} · {formatUtcTimestamp(ev.event_time).slice(0, 16)} UTC
+          </span>
+        </div>
+      )}
+
+      {/* 01 */}
+      <Step
+        id="ambil" num="01" lead="Extract" title="Diambil dari tiga lembaga"
+        aside={t ? <div className="space-y-3">{t.reports.map((r) => <RawPayload key={r.source} r={r} />)}</div> : null}
+      >
+        <p>
+          Scheduler (<code>src/scheduler.py</code>) mengirim tugas ke antrean tiap <b>5 menit untuk BMKG, 10 menit untuk USGS, 15 menit untuk GDACS</b>.
+          Satu extract worker per lembaga mengambil data lewat HTTP, membaca formatnya, lalu memecahnya menjadi satu pesan per gempa.
+        </p>
+        <p>
+          Data dua tahun ke belakang tidak bisa ditarik ulang dari feed harian, jadi diunduh sekali ke <code>data/raw/</code> lalu diputar ulang oleh{' '}
+          <code>src/replay.py</code> ke jalur yang sama, cepat sekaligus (burst) atau pada laju tetap.
+        </p>
+        <p>
+          Di samping adalah payload asli gempa ini; kolom yang disorot adalah yang dibaca sistem. BMKG mencatat <b>M{String(bmkg?.raw.magnitude ?? '-')}</b> dan
+          menyebut Sangihe; USGS mencatat <b>M{String(usgs?.raw.mag ?? '-')}</b> dan menyebut Filipina.
+        </p>
+        <Proof>jalankan <code>python -m src.replay --mode burst</code>, lalu buka RabbitMQ UI tab Queues: q.transform dan q.archive naik ribuan lalu turun ke nol.</Proof>
+      </Step>
+
+      {/* 02 */}
+      <Step
+        id="antre" num="02" lead="RabbitMQ" title="Diantrekan lewat empat exchange"
+        more={<More onClick={() => onNavigate('topology')}>Topologi 4 exchange dan 8 queue</More>}
+        aside={
+          <Panel label="jalur pesan gempa ini">
+            <ol className="space-y-2.5 text-[13px]">
+              {[
+                ['Job', 'kb.jobs', 'direct', 'key bmkg / usgs / gdacs', 'q.extract.<lembaga>'],
+                ...(t?.reports ?? []).map((r) => ['Mentah', 'kb.raw', 'topic', `key ${r.raw_routing_key}`, 'q.transform + q.archive (raw.#)']),
+                ['Bersih', 'kb.clean', 'topic', `key ${t?.reports[0].clean_routing_key ?? 'clean.gempa.tinggi'}`, 'q.load (clean.#) + q.alert (clean.*.tinggi)'],
+                ['Ditolak', 'kb.dlx', 'fanout', 'tanpa key', 'q.dead (tidak dilalui gempa ini)'],
+              ].map(([stage, ex, type, key, q], i) => (
+                <li key={i} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 rounded-xl bg-white p-3">
+                  <span className="text-xs font-medium text-slate-500">{stage}</span>
+                  <span className="min-w-0">
+                    <span className="font-mono font-medium">{ex}</span> <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">{type}</span>
+                    <span className="block font-mono text-xs text-slate-500">{key} → {q}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        }
+      >
+        <p>
+          Setiap tahap adalah program terpisah yang hanya bertukar pesan. Kalau Transform lambat, pesan menunggu di antrean, bukan hilang. Kalau beban
+          naik, Transform dan Load bisa digandakan tanpa mengubah kode.
+        </p>
+        <p>
+          <b>Route</b>: kb.jobs bertipe direct, jadi job BMKG hanya sampai ke worker BMKG. <b>Binding</b> dan <b>topic</b>: pola <code>raw.#</code> membuat
+          satu pesan mentah diterima dua antrean sekaligus (diolah dan diarsip); pola <code>clean.*.tinggi</code> membuat antrean alert hanya menerima
+          kejadian tingkat tinggi tanpa filter di kode.
+        </p>
+        <p>Pesan baru dihapus dari antrean (ack) setelah tersimpan. Worker yang mati di tengah jalan membuat pesannya kembali ke antrean.</p>
+        <Proof>RabbitMQ UI → Exchanges → kb.clean → Bindings: clean.# ke q.load dan clean.*.tinggi ke q.alert.</Proof>
+      </Step>
+
+      {/* 03 */}
+      <Step
+        id="seragam" num="03" lead="Transform + NLP" title="Diseragamkan menjadi 12 field yang sama"
+        more={<More onClick={() => onNavigate('nlp')}>Statistik NLP dan data yang ditolak</More>}
+        aside={
+          t ? (
+            <div className="space-y-3">
+              <Panel label="teks bebas → struktur">
+                <div className="space-y-3 text-[13.5px]">
+                  {t.reports.map((r) => (
+                    <div key={r.source} className="rounded-xl bg-white p-3">
+                      <div className="text-xs font-semibold text-slate-500">{NAME[r.source]}</div>
+                      <div className="mt-1 font-mono text-[12px] text-slate-500">“{String(r.raw[RAW_TEXT[r.source]] ?? '')}”</div>
+                      <div className="mt-1 font-medium">→ {r.clean.region}</div>
+                    </div>
+                  ))}
+                  {bmkg?.raw.feltOnStations && (
+                    <div className="rounded-xl bg-white p-3">
+                      <div className="text-xs font-semibold text-slate-500">BMKG · Dirasakan</div>
+                      <div className="mt-1 font-mono text-[12px] text-slate-500">“{String(bmkg.raw.feltOnStations)}”</div>
+                      <div className="mt-1 font-medium">→ MMI maksimum {bmkg.clean.mmi_max}</div>
+                    </div>
+                  )}
+                </div>
+              </Panel>
+              <Panel label="hasil Transform">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead>
+                    <tr className="text-slate-500">
+                      <th className="py-1.5 pr-3 font-normal" />
+                      {t.reports.map((r) => <th key={r.source} className="py-1.5 pr-3 font-semibold text-slate-900">{NAME[r.source]}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="font-mono">
+                    {CLEAN_FIELDS.map(([k, label]) => {
+                      const vals = t.reports.map((r) => (r.clean as unknown as Record<string, unknown>)[k]);
+                      const differs = new Set(vals.map(String)).size > 1 && !['source_id', 'region'].includes(k);
+                      return (
+                        <tr key={k} className="border-t border-slate-200 align-top">
+                          <td className="py-1.5 pr-3 font-sans text-slate-500">{label}</td>
+                          {vals.map((v, i) => (
+                            <td key={i} className={`py-1.5 pr-3 ${differs ? 'text-accent' : ''}`}>
+                              {v === null || v === undefined ? '-' : String(v).replace('T', ' ').replace('Z', '')}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-slate-500">Warna oranye: nilai yang berbeda antar-lembaga.</p>
+              </Panel>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600">
+          ) : null
+        }
+      >
+        <p>
+          Transform (<code>src/transform_worker.py</code>) mengubah semua laporan ke skema yang sama: waktu ke UTC, angka teks ke angka, dan teks lokasi
+          bebas menjadi jarak, arah, dan nama tempat. Arah bahasa Inggris (SW, NNE) diterjemahkan; singkatan Kab. dan Kep. dipanjangkan.
+        </p>
+        <p>
+          NLP-nya berbasis aturan (pola teks dan kamus), bukan model, sehingga bisa dijelaskan dan diukur: <b>{fmt(nlp.bmkg_wilayah_parsed)}/{fmt(nlp.bmkg_total)}</b> teks
+          Wilayah BMKG dan <b>{fmt(nlp.usgs_place_parsed)}/{fmt(nlp.usgs_total)}</b> teks USGS terurai.
+        </p>
+        <p>
+          Tingkat dihitung di sini: <b>tinggi</b> bila M ≥ 6, MMI ≥ VI, ada tsunami, atau GDACS Orange/Red, lalu masuk ke routing key. Data di luar
+          Indonesia, dari masa depan, atau bukan gempa dikirim ke q.dead beserta alasannya ({fmt(s.dead_count)} rekaman).
+        </p>
+        <Proof><code>docker compose logs transform-worker</code>, atau Notebook 02 yang menghitung keberhasilan NLP per lembaga.</Proof>
+      </Step>
+
+      {/* 04 */}
+      <Step
+        id="cocok" num="04" lead="Load · entity matching" title="Dicocokkan: laporan mana yang gempa yang sama"
+        more={ev && <More onClick={() => onNavigate('events', ev.event_id)}>Buka gempa ini di Kejadian</More>}
+        aside={
+          t ? (
+            <Panel label="perbandingan antar-lembaga untuk gempa ini">
+              <table className="w-full text-right text-[13px]">
+                <thead className="text-xs text-slate-500">
                   <tr>
-                    <th className="px-4 py-2">Lembaga</th>
-                    <th className="px-4 py-2">source_id</th>
-                    <th className="px-4 py-2">Waktu UTC</th>
-                    <th className="px-4 py-2 text-right">Lat, Lon</th>
-                    <th className="px-4 py-2 text-right">M</th>
-                    <th className="px-4 py-2 text-right">Kedalaman</th>
-                    <th className="px-4 py-2">Wilayah hasil NLP</th>
+                    <th className="py-1.5 text-left font-normal">Pasangan</th>
+                    <th className="py-1.5 font-normal">Δ waktu</th>
+                    <th className="py-1.5 font-normal">Jarak</th>
+                    <th className="py-1.5 font-normal">Δ M</th>
+                    <th className="py-1.5 font-normal">Skor</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {trace.reports.map((r) => (
-                    <tr key={r.source + r.source_id}>
-                      <td className="px-4 py-2 font-semibold uppercase">{r.source}</td>
-                      <td className="px-4 py-2 font-mono">{r.source_id}</td>
-                      <td className="px-4 py-2 font-mono">{formatUtcTimestamp(r.event_time)}</td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums">{r.lat.toFixed(2)}, {r.lon.toFixed(2)}</td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums">{r.magnitude ?? '-'}</td>
-                      <td className="px-4 py-2 text-right font-mono tabular-nums">{r.depth_km ?? '-'} km</td>
-                      <td className="px-4 py-2">{r.region}</td>
+                <tbody className="font-mono">
+                  {t.pairs.map((p) => (
+                    <tr key={p.pair} className="border-t border-slate-200">
+                      <td className="py-2 text-left font-sans font-medium">{p.pair}</td>
+                      <td>{fmt(p.dt_sec)} dtk</td>
+                      <td>{fmt(p.dist_km, 1)} km</td>
+                      <td>{fmt(p.dmag, 1)}</td>
+                      <td>{fmt(p.score, 3)}</td>
                     </tr>
                   ))}
+                  <tr className="border-t-2 border-slate-300 text-slate-500">
+                    <td className="py-2 text-left font-sans">Batas</td>
+                    <td>≤ 120</td>
+                    <td>≤ 150</td>
+                    <td>≤ 0,8</td>
+                    <td>kecil = mirip</td>
+                  </tr>
                 </tbody>
               </table>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-4 text-xs text-slate-600">
-              <span>Tiga laporan dengan format, bahasa, dan angka berbeda tetap dikenali sebagai satu gempa.</span>
-              <button type="button" onClick={() => onNavigate('events', trace.event_id)} className="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline">
-                Buka di Kejadian & Pencocokan <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+              <div className="mt-4 flex items-center gap-3 rounded-xl bg-white p-3 text-[14px]">
+                <span className="font-mono text-2xl font-medium">{t.reports.length} → 1</span>
+                <span>Semua pasangan lolos tiga batas, jadi laporannya disimpan sebagai satu kejadian (event_id {t.event_id}).</span>
+              </div>
+            </Panel>
+          ) : null
+        }
+      >
+        <p>
+          Load (<code>src/load_worker.py</code>) mencari kejadian dari lembaga lain dengan <b>selisih waktu ≤ 120 detik, jarak ≤ 150 km, dan selisih
+          magnitudo ≤ 0,8</b>. Ketiganya harus terpenuhi. Bila ada beberapa kandidat, dipilih skor terkecil: Δwaktu/120 + jarak/150 + ΔM/0,8.
+        </p>
+        <p>
+          Laporan dari lembaga yang sama tidak pernah digabung, agar gempa susulan tetap tercatat terpisah. Dua Load worker yang berjalan bersamaan
+          dicegah membuat kejadian ganda dengan kunci (advisory lock) per jendela 10 menit.
+        </p>
+        <Proof><code>SELECT event_id, count(*) FROM event_reports GROUP BY 1 HAVING count(*) &gt; 1;</code></Proof>
+      </Step>
 
-      {/* 4. Replikasi */}
-      <section className="space-y-4">
-        <SectionTitle id="replikasi" num="4" title="Menjalankan ulang di laptop sendiri dalam 7 langkah" lead="Semua layanan berjalan di Docker, jadi RabbitMQ dan PostgreSQL tidak perlu dipasang manual. Dashboard ini menampilkan snapshot hasil eksekusi lokal (scripts/export_snapshot.py), karena Vercel tidak bisa terhubung ke localhost." />
-        <ol className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          {STEPS.map((st, i) => (
-            <li key={st.title} className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="font-semibold text-slate-900">{i + 1}. {st.title}</div>
-              <p className="mt-0.5 text-xs text-slate-600">{st.note}</p>
-              <CopyBox text={st.cmd} />
-            </li>
-          ))}
-        </ol>
-      </section>
+      {/* 05 */}
+      <Step
+        id="simpan" num="05" lead="PostgreSQL" title="Disimpan bertingkat, tanpa data dobel"
+        more={<More onClick={() => onNavigate('overview')}>Peta seluruh kejadian</More>}
+        aside={
+          t && ev ? (
+            <Panel label="baris yang dihasilkan gempa ini">
+              <div className="space-y-2.5 text-[13px]">
+                {[
+                  ['raw_archive', `${t.reports.length} baris JSONB`, ['payload mentah seperti di bagian 01']],
+                  ['event_reports', `${t.reports.length} baris · unik (source, source_id)`, t.reports.map((r) => `${r.source} ${r.clean.source_id} → event_id ${t.event_id}`)],
+                  ['events', '1 baris', [`event_id ${ev.event_id} · M${ev.magnitude} · ${ev.depth_km} km · ${ev.severity} · ${ev.source_count} lembaga`]],
+                  ['alerts', `${traceAlerts.length} baris · satu per laporan tinggi`, traceAlerts.map((a) => `alert_id ${a.alert_id} · ${a.source} · M${a.magnitude}`)],
+                ].map(([table, note, rows]) => (
+                  <div key={table as string} className="rounded-xl bg-white p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-mono font-medium">{table as string}</span>
+                      <span className="text-xs text-slate-500">{note as string}</span>
+                    </div>
+                    {(rows as string[]).map((row) => <div key={row} className="mt-1 font-mono text-[12px] text-slate-600">{row}</div>)}
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          ) : null
+        }
+      >
+        <p>
+          <b>raw_archive</b> menyimpan pesan mentah sebagai jejak audit (sengaja tanpa kunci unik). <b>event_reports</b> menyimpan satu baris per laporan
+          lembaga. <b>events</b> satu baris per gempa nyata. <b>alerts</b> diisi worker terpisah dari antrean q.alert.
+        </p>
+        <p>
+          Polling atau replay berulang tidak membuat data dobel karena kunci unik (source, source_id). View <code>v_daily_earthquake_summary</code> merangkum
+          gempa per hari.
+        </p>
+        <p className="text-sm text-slate-500">
+          Catatan jujur: magnitudo dan kedalaman di tabel events diambil dari laporan yang datang pertama. Nilai asli setiap lembaga tetap ada di event_reports.
+        </p>
+        <Proof>jalankan replay dua kali: jumlah event_reports tidak berubah, hanya raw_archive yang bertambah.</Proof>
+      </Step>
 
-      {/* 5. Alur demo */}
-      <section className="space-y-4">
-        <SectionTitle id="demo" num="5" title="Alur demo 10 menit" lead="Layar dibagi dua: RabbitMQ UI di kiri untuk proses yang sedang berjalan, dashboard atau notebook di kanan untuk hasilnya." />
-        <ol className="space-y-2">
-          {DEMO.map((d, i) => (
-            <li key={d.title} className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-[9rem_minmax(0,1fr)_auto] md:items-center">
+      {/* Pembeda */}
+      <section id="pelajaran" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="text-sm font-medium text-accent">Pembeda</div>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">Pelajaran dari sistem sejenis</h2>
+        <p className="mt-2 max-w-2xl text-slate-600">
+          Sebelum membangun, kami mempelajari kesalahan yang sering muncul di pipeline gempa serupa. Setiap baris punya bukti dari data kami sendiri.
+        </p>
+        <div className="mt-6 grid grid-cols-1 gap-3">
+          {lessons.map(([bad, ours, proof]) => (
+            <div key={bad} className="grid grid-cols-1 gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-3 md:gap-6">
               <div>
-                <div className="font-mono text-xs text-slate-500 whitespace-nowrap">Langkah {i + 1} · {d.min} mnt</div>
-                <div className="text-sm font-semibold text-slate-900">{d.who}</div>
+                <div className="text-xs font-medium text-slate-400">Yang sering terjadi</div>
+                <div className="mt-1 text-[14px] text-slate-600">{bad}</div>
               </div>
               <div>
-                <div className="font-semibold text-slate-900">{d.title}</div>
-                <p className="text-sm text-slate-700">{d.say}</p>
-                <p className="mt-0.5 text-xs text-slate-500">Tunjukkan: {d.show}</p>
+                <div className="text-xs font-medium text-slate-400">Keputusan kami</div>
+                <div className="mt-1 text-[14px]">{ours}</div>
               </div>
-              <button
-                type="button"
-                onClick={() => (d.anchor ? document.getElementById(d.anchor)?.scrollIntoView({ behavior: 'smooth' }) : onNavigate(d.tab))}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                Buka <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ol>
-        {(seq || bestScaled || kill) && (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            {seq && (
-              <div className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Sekuensial tanpa broker</div>
-                <div className="font-mono text-2xl font-semibold tabular-nums">{fmt(seq.avg_throughput_msg_s)} msg/s</div>
+              <div>
+                <div className="text-xs font-medium text-accent">Bukti</div>
+                <div className="mt-1 text-[14px] font-semibold">{proof}</div>
               </div>
-            )}
-            {bestScaled && (
-              <div className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">RabbitMQ terbaik ({bestScaled.parameter})</div>
-                <div className="font-mono text-2xl font-semibold tabular-nums">{fmt(bestScaled.avg_throughput_msg_s)} msg/s</div>
-              </div>
-            )}
-            {kill && (
-              <div className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">Load worker dimatikan paksa</div>
-                <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-700">{fmt(kill.lost_messages)} hilang</div>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Q&A */}
-      <section className="space-y-4">
-        <SectionTitle id="tanya" num="6" title="Jika dosen bertanya lebih lanjut" lead="Jawab singkat di sini, lalu buka halaman detailnya." />
-        <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-          {QA.map((x) => (
-            <div key={x.q} className="grid grid-cols-1 gap-2 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] md:items-center">
-              <div className="font-semibold text-slate-900">{x.q}</div>
-              <div className="text-sm text-slate-700">{x.a}</div>
-              <button type="button" onClick={() => onNavigate(x.tab)} className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent hover:underline">
-                Buka <ArrowRight className="h-3.5 w-3.5" />
-              </button>
             </div>
           ))}
         </div>
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <div className="text-sm font-semibold text-amber-900">Batasan yang kami akui</div>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">
-            {LIMITS.map((l) => <li key={l}>{l}</li>)}
-          </ul>
+        {slow && (
+          <p className="mt-4 text-sm text-slate-600">
+            Dari benchmark juga: saat BMKG sengaja diperlambat 5 detik, 200 pesan lembaga lain tetap selesai dalam {fmt(slow.avg_duration_s, 2)} detik karena
+            tiap lembaga punya antrean sendiri.
+          </p>
+        )}
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+        <div className="text-sm font-medium text-accent">FAQ</div>
+        <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">Pertanyaan yang sering muncul</h2>
+        <div className="mt-6 divide-y divide-slate-200 border-y border-slate-200">
+          {faq.map(([q, a, tab]) => (
+            <details key={q} className="group py-1">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium">
+                {q}
+                <span className="text-xl text-slate-400 transition-transform group-open:rotate-45" aria-hidden="true">+</span>
+              </summary>
+              <div className="pb-4 pr-8 text-[15px] leading-relaxed text-slate-600">
+                {a}
+                {tab && (
+                  <div className="mt-3">
+                    <More onClick={() => onNavigate(tab)}>Lihat detail</More>
+                  </div>
+                )}
+              </div>
+            </details>
+          ))}
         </div>
       </section>
-    </div>
+
+      {/* Replikasi + Demo */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <section id="jalankan" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+          <div className="text-sm font-medium text-accent">Replikasi</div>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Menjalankan di laptop sendiri</h2>
+          <p className="mt-2 text-slate-600">
+            Semua layanan berjalan di Docker. Halaman ini tidak terhubung ke server: Vercel tidak bisa menjangkau localhost, jadi yang tampil adalah
+            snapshot hasil eksekusi lokal (<code>scripts/export_snapshot.py</code>).
+          </p>
+          <ol className="mt-5 space-y-4">
+            {steps.map(([title, cmd], i) => (
+              <li key={title} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold">{i + 1}</span>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium">{title}</div>
+                  <pre className="mt-1.5 overflow-x-auto rounded-xl bg-slate-900 px-3.5 py-2.5 text-[12px] leading-5 text-slate-100"><code>{cmd}</code></pre>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-4 text-sm text-slate-500">Mematikan: <code>docker compose down</code>. Jangan tambahkan <code>-v</code> kecuali ingin menghapus isi database.</p>
+        </section>
+
+        <section id="demo" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+          <div className="text-sm font-medium text-accent">Presentasi</div>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">Alur demo 10 menit</h2>
+          <p className="mt-2 text-slate-600">
+            RabbitMQ UI di kiri layar untuk proses yang sedang berjalan, halaman ini di kanan untuk penjelasan. Pertanyaan lanjutan dijawab dari FAQ atau halaman detail.
+          </p>
+          <ol className="relative mt-5 space-y-5 border-l border-slate-200 pl-5">
+            {demo.map(([time, who, what, where]) => (
+              <li key={time} className="relative">
+                <span className="absolute -left-[26px] top-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-4 ring-white" />
+                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="font-mono text-slate-500">{time}</span>
+                  <span className="font-semibold">{who}</span>
+                </div>
+                <div className="text-[15px]">{what}</div>
+                <div className="text-sm text-slate-500">{where}</div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </article>
   );
 }

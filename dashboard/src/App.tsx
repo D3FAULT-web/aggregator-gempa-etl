@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Activity, BookOpen, Check, Database, Download, Layers, Loader2, Menu, ShieldAlert, X } from 'lucide-react';
 import rawSnapshot from './data/etl_snapshot.json';
 import type { EtlSnapshot } from './types/etl';
-import { downloadRepoZip, formatZipSizeLabel } from './utils/zipDownload';
 import { OverviewView } from './components/OverviewView';
 import { EventsView } from './components/EventsView';
 import { NlpDlqView } from './components/NlpDlqView';
@@ -11,205 +9,74 @@ import { GuideView, type TabKey } from './components/GuideView';
 
 const snapshot = rawSnapshot as unknown as EtlSnapshot;
 
-const NAV_ITEMS: Array<{ key: TabKey; label: string; breadcrumb: string; icon: typeof Activity }> = [
-  { key: 'guide', label: 'Panduan & Alur Demo', breadcrumb: 'Cara Kerja Sistem & Alur Presentasi', icon: BookOpen },
-  { key: 'overview', label: 'Ringkasan ETL', breadcrumb: 'Ringkasan Pipeline & Peta Episenter', icon: Activity },
-  { key: 'events', label: 'Kejadian & Pencocokan', breadcrumb: 'Kejadian Terpadu & Entity Matching', icon: Database },
-  { key: 'nlp', label: 'NLP & Antrean Mati', breadcrumb: 'Normalisasi Teks & q.dead (kb.dlx)', icon: ShieldAlert },
-  { key: 'topology', label: 'Kanal & Benchmark', breadcrumb: 'Topologi RabbitMQ & 6 Skenario Uji', icon: Layers },
+const NAV: Array<{ key: TabKey; label: string }> = [
+  { key: 'guide', label: 'Alur sistem' },
+  { key: 'overview', label: 'Peta & ringkasan' },
+  { key: 'events', label: 'Kejadian & pencocokan' },
+  { key: 'nlp', label: 'NLP & data ditolak' },
+  { key: 'topology', label: 'Kanal & benchmark' },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('guide');
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [zipStatus, setZipStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
-  const [zipMessage, setZipMessage] = useState<string>('');
-
-  const currentNav = NAV_ITEMS.find((n) => n.key === activeTab) ?? NAV_ITEMS[0];
 
   const navigate = (tab: TabKey, eventId?: number) => {
     if (eventId !== undefined) setSelectedEventId(eventId);
     setActiveTab(tab);
     window.scrollTo({ top: 0 });
   };
-  const handleInspectEvent = (eventId: number) => navigate('events', eventId);
-
-  const handleDownloadZip = async () => {
-    if (zipStatus === 'loading') return;
-    setZipStatus('loading');
-    setZipMessage('');
-    try {
-      const result = await downloadRepoZip();
-      setZipStatus('done');
-      setZipMessage(
-        result.fallbackExternal
-          ? 'Dialihkan ke GitHub ZIP'
-          : `Terunduh (${formatZipSizeLabel(result.byteLength)})`
-      );
-      window.setTimeout(() => {
-        setZipStatus('idle');
-        setZipMessage('');
-      }, 4500);
-    } catch (err) {
-      setZipStatus('error');
-      setZipMessage(err instanceof Error ? err.message : 'Gagal mengunduh ZIP.');
-    }
-  };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col lg:justify-between">
-        <div>
-          <div className="border-b border-slate-200 px-5 py-4">
-            <div className="text-sm font-bold tracking-tight text-slate-900">Agregator Gempa ETL</div>
-            <div className="mt-1 text-xs text-slate-500">BMKG · USGS · GDACS</div>
-          </div>
-
-          <nav className="p-3 space-y-1" aria-label="Navigasi utama">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.key;
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/85 backdrop-blur">
+        <div className="mx-auto flex max-w-[1240px] flex-col gap-2 px-4 py-3 sm:px-6 md:flex-row md:items-center md:justify-between">
+          <button type="button" onClick={() => navigate('guide')} className="flex items-center gap-2.5 text-left">
+            <img src="/favicon.svg" alt="" className="h-8 w-8" />
+            <span>
+              <span className="block text-[17px] font-semibold leading-none tracking-tight">Lindu</span>
+              <span className="mt-1 block text-xs leading-none text-slate-500">Tiga lembaga, satu catatan gempa</span>
+            </span>
+          </button>
+          <nav aria-label="Halaman" className="-mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
+            {NAV.map((item) => {
+              const active = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
                   onClick={() => navigate(item.key)}
-                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  aria-current={active ? 'page' : undefined}
+                  className={`min-h-10 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors ${
+                    active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  {item.label}
                 </button>
               );
             })}
           </nav>
         </div>
+      </header>
 
-        <div className="border-t border-slate-200 p-4 text-[11px] text-slate-500 space-y-1">
-          <div className="font-medium text-slate-700">Kelompok 4 · S2 Informatika</div>
-          <div>Periode: {snapshot.period}</div>
-          <div className="font-mono tabular-nums">Rekaman: {snapshot.summary.raw_total.toLocaleString('id-ID')}</div>
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 flex w-64 flex-col bg-white border-r border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-              <span className="text-sm font-bold text-slate-900">Agregator Gempa ETL</span>
-              <button
-                type="button"
-                aria-label="Tutup menu navigasi"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-md p-2 text-slate-600 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <nav className="p-3 space-y-1" aria-label="Navigasi seluler">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      navigate(item.key);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap ${
-                      isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
-        </div>
-      )}
-
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              aria-label="Buka menu navigasi"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded-md border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <div className="truncate text-xs text-slate-500">
-                aggregator-gempa-etl / <span className="font-medium text-slate-800">{currentNav.breadcrumb}</span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDownloadZip}
-            disabled={zipStatus === 'loading'}
-            className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {zipStatus === 'loading' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : zipStatus === 'done' ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {zipStatus === 'loading'
-                ? 'Menyiapkan ZIP...'
-                : zipStatus === 'done'
-                ? zipMessage
-                : 'Unduh Repo (.zip)'}
-            </span>
-          </button>
-        </header>
-
-        {zipStatus === 'error' && zipMessage && (
-          <div className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-800 sm:px-6 flex items-center justify-between gap-3">
-            <span>Gagal mengunduh paket ZIP: {zipMessage}</span>
-            <button
-              type="button"
-              onClick={() => setZipStatus('idle')}
-              className="text-rose-700 hover:text-rose-900 font-medium shrink-0"
-            >
-              Tutup
-            </button>
-          </div>
+      <main className="mx-auto w-full max-w-[1240px] px-4 py-8 sm:px-6">
+        {activeTab === 'guide' && <GuideView snapshot={snapshot} onNavigate={navigate} />}
+        {activeTab === 'overview' && <OverviewView snapshot={snapshot} onInspectEvent={(id) => navigate('events', id)} />}
+        {activeTab === 'events' && (
+          <EventsView snapshot={snapshot} selectedEventId={selectedEventId} onSelectEvent={setSelectedEventId} />
         )}
+        {activeTab === 'nlp' && <NlpDlqView snapshot={snapshot} />}
+        {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
+      </main>
 
-        <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6">
-          {activeTab === 'guide' && <GuideView snapshot={snapshot} onNavigate={navigate} />}
-          {activeTab === 'overview' && (
-            <OverviewView snapshot={snapshot} onInspectEvent={handleInspectEvent} />
-          )}
-          {activeTab === 'events' && (
-            <EventsView
-              snapshot={snapshot}
-              selectedEventId={selectedEventId}
-              onSelectEvent={setSelectedEventId}
-            />
-          )}
-          {activeTab === 'nlp' && <NlpDlqView snapshot={snapshot} />}
-          {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
-        </main>
-      </div>
+      <footer className="border-t border-slate-200">
+        <div className="mx-auto max-w-[1240px] px-4 py-6 text-xs text-slate-500 sm:px-6">
+          Lindu · Kelompok 4, UAS Komputasi Berbasis Jaringan, S2 Informatika Unesa · Data: snapshot eksekusi lokal Docker, diekspor {snapshot.generated_at.slice(0, 10)}. Kode:{' '}
+          <a className="underline underline-offset-2 hover:text-slate-900" href="https://github.com/D3FAULT-web/aggregator-gempa-etl">
+            github.com/D3FAULT-web/aggregator-gempa-etl
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }

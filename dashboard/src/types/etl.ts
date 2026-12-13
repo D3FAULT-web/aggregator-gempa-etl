@@ -95,7 +95,8 @@ export interface BenchmarkRow {
 }
 
 // Compact tuple: [lat, lon, mag, sevCode(0=rendah,1=sedang,2=tinggi), sourceCount, eventType]
-export type MapPointTuple = [number, number, number, number, number, string];
+// [lat, lon, magnitudo, tingkat 0-2, jumlah lembaga, jenis, event_id, waktu UTC, wilayah]
+export type MapPointTuple = [number, number, number, number, number, string, number, string, string];
 
 export interface EtlSnapshot {
   generated_at: string;
@@ -146,4 +147,20 @@ export interface EtlSnapshot {
     samples: MatchSample50[];
   };
   benchmarks: BenchmarkRow[];
+  trace: TraceEvent | null;
+}
+
+export interface TraceReport {
+  source: 'bmkg' | 'usgs' | 'gdacs';
+  format: string;
+  raw_routing_key: string;
+  clean_routing_key: string;
+  raw: Record<string, string | number | boolean | null>;
+  clean: EventReport & { event_type: string; tsunami: boolean; severity: SeverityLevel };
+}
+
+export interface TraceEvent {
+  event_id: number;
+  reports: TraceReport[];
+  pairs: Array<{ pair: string; dt_sec: number; dist_km: number; dmag: number; score: number }>;
 }

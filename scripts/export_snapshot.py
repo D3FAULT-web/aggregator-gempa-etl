@@ -44,6 +44,58 @@ def _infer_event_type(reports: list[dict]) -> str:
     return "gempa"
 
 
+def _short_raw(rec: dict, limit: int = 14) -> dict:
+    """Payload mentah dipangkas agar muat di dashboard (nilai panjang dipotong, tanpa mengubah isi)."""
+    out = {}
+    for k, v in list(rec.items())[:limit]:
+        if isinstance(v, (dict, list)):
+            v = json.dumps(v, ensure_ascii=False)
+        if isinstance(v, str) and len(v) > 140:
+            v = v[:140] + "..."
+        out[k] = v
+    return out
+
+
+def _build_trace(events: list[dict], raw_index: dict) -> dict | None:
+    """Satu gempa nyata dari tiga lembaga, lengkap dengan payload mentah, hasil Transform, dan skor matching."""
+    def felt(ev):
+        for r in ev["reports"]:
+            hit = raw_index.get((r["source"], r["source_id"]))
+            if r["source"] == "bmkg" and hit and hit[1].get("feltOnStations"):
+                return 1
+        return 0
+
+    cands = [e for e in events if e["source_count"] >= 3 and e["event_type"] == "gempa"
+             and all((r["source"], r["source_id"]) in raw_index for r in e["reports"])]
+    if not cands:
+        return None
+    ev = max(cands, key=lambda e: (felt(e), e["severity"] == "tinggi", e["magnitude"]))
+    reports = []
+    for r in sorted(ev["reports"], key=lambda r: ["bmkg", "usgs", "gdacs"].index(r["source"])):
+        fmt, rec, clean, meta = raw_index[(r["source"], r["source_id"])]
+        reports.append({
+            "source": r["source"],
+            "format": fmt,
+            "raw_routing_key": f"raw.{r['source']}.{fmt}",
+            "clean_routing_key": f"clean.{clean['event_type']}.{clean['severity']}",
+            "raw": _short_raw(rec),
+            "clean": clean,
+        })
+    pairs = []
+    reps = ev["reports"]
+    for i in range(len(reps)):
+        for j in range(i + 1, len(reps)):
+            a, b = reps[i], reps[j]
+            t_a = datetime.fromisoformat(a["event_time"].replace("Z", "+00:00"))
+            t_b = datetime.fromisoformat(b["event_time"].replace("Z", "+00:00"))
+            dt_s = round(abs((t_a - t_b).total_seconds()), 2)
+            dist_k = round(haversine_km(a["lat"], a["lon"], b["lat"], b["lon"]), 2)
+            dmag = round(abs((a["magnitude"] or 0.0) - (b["magnitude"] or 0.0)), 2)
+            pairs.append({"pair": f"{a['source'].upper()} + {b['source'].upper()}", "dt_sec": dt_s,
+                          "dist_km": dist_k, "dmag": dmag, "score": round(match_score(dt_s, dist_k, dmag), 3)})
+    return {"event_id": ev["event_id"], "reports": reports, "pairs": pairs}
+
+
 def export_snapshot_from_postgres(
     out_path: Path | None = None,
     data_dir: Path | None = None,
@@ -75,6 +127,7 @@ def export_snapshot_from_postgres(
     }
     nlp_examples = []
     ex_per_src = Counter()
+    raw_index: dict[tuple[str, str], tuple[str, dict, dict, dict]] = {}
 
     for _, payload in raw_msgs:
         src = payload["source"]
@@ -102,6 +155,7 @@ def export_snapshot_from_postgres(
                 "event_type_raw": str(rec.get("type") or rec.get("eventtype") or "earthquake"),
             })
         else:
+            raw_index[(src, clean["source_id"])] = (fmt, rec, clean, meta)
             if src == "bmkg":
                 if meta.get("wilayah_parsed"):
                     nlp_stats["bmkg_wilayah_parsed"] += 1
@@ -237,6 +291,9 @@ def export_snapshot_from_postgres(
             SEV_CODE.get(sev, 0),
             sc,
             ev_type,
+            ev_id,
+            ev_time.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            (region or "")[:70],
         ])
 
         ev_obj = {
@@ -281,6 +338,8 @@ def export_snapshot_from_postgres(
                         "region": region or "",
                         "verified": ok,
                     })
+
+    trace = _build_trace(unified_events, raw_index)
 
     # Ambil hingga 50 sampel deterministik untuk evaluasi presisi
     step = max(1, len(match_pairs) // 50) if match_pairs else 1
@@ -344,6 +403,7 @@ def export_snapshot_from_postgres(
         "alerts": alerts,
         "matching_eval_50": matching_eval_50,
         "benchmarks": benchmarks,
+        "trace": trace,
     }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
