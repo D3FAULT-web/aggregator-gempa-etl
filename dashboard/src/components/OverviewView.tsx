@@ -39,7 +39,7 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
       {/* 4-column KPI Strip */}
       <section aria-label="Ringkasan Metrik Pipeline" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Arsip Mentah (raw_archive)</div>
+          <div className="text-xs font-medium text-slate-500">Rekaman Mentah Dataset (data/raw)</div>
           <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
             {summary.raw_total.toLocaleString('id-ID')}
           </div>

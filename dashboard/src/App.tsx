@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, Check, Database, Download, GitBranch, Layers, Loader2, Menu, ShieldAlert, X } from 'lucide-react';
+import { Activity, BookOpen, Check, Database, Download, Layers, Loader2, Menu, ShieldAlert, X } from 'lucide-react';
 import rawSnapshot from './data/etl_snapshot.json';
 import type { EtlSnapshot } from './types/etl';
 import { downloadRepoZip, formatZipSizeLabel } from './utils/zipDownload';
@@ -7,22 +7,20 @@ import { OverviewView } from './components/OverviewView';
 import { EventsView } from './components/EventsView';
 import { NlpDlqView } from './components/NlpDlqView';
 import { TopologyBenchView } from './components/TopologyBenchView';
-import { DeployGuideView } from './components/DeployGuideView';
+import { GuideView, type TabKey } from './components/GuideView';
 
 const snapshot = rawSnapshot as unknown as EtlSnapshot;
 
-type TabKey = 'overview' | 'events' | 'nlp' | 'topology' | 'deploy';
-
 const NAV_ITEMS: Array<{ key: TabKey; label: string; breadcrumb: string; icon: typeof Activity }> = [
+  { key: 'guide', label: 'Panduan & Alur Demo', breadcrumb: 'Cara Kerja Sistem & Alur Presentasi', icon: BookOpen },
   { key: 'overview', label: 'Ringkasan ETL', breadcrumb: 'Ringkasan Pipeline & Peta Episenter', icon: Activity },
   { key: 'events', label: 'Kejadian & Pencocokan', breadcrumb: 'Kejadian Terpadu & Entity Matching', icon: Database },
   { key: 'nlp', label: 'NLP & Antrean Mati', breadcrumb: 'Normalisasi Teks & q.dead (kb.dlx)', icon: ShieldAlert },
   { key: 'topology', label: 'Kanal & Benchmark', breadcrumb: 'Topologi RabbitMQ & 6 Skenario Uji', icon: Layers },
-  { key: 'deploy', label: 'Vercel & Unduh ZIP', breadcrumb: 'Sinkronisasi Docker-Vercel & Paket Repo', icon: GitBranch },
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [activeTab, setActiveTab] = useState<TabKey>('guide');
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [zipStatus, setZipStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
@@ -30,10 +28,12 @@ export default function App() {
 
   const currentNav = NAV_ITEMS.find((n) => n.key === activeTab) ?? NAV_ITEMS[0];
 
-  const handleInspectEvent = (eventId: number) => {
-    setSelectedEventId(eventId);
-    setActiveTab('events');
+  const navigate = (tab: TabKey, eventId?: number) => {
+    if (eventId !== undefined) setSelectedEventId(eventId);
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
   };
+  const handleInspectEvent = (eventId: number) => navigate('events', eventId);
 
   const handleDownloadZip = async () => {
     if (zipStatus === 'loading') return;
@@ -63,7 +63,7 @@ export default function App() {
       <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col lg:justify-between">
         <div>
           <div className="border-b border-slate-200 px-5 py-4">
-            <div className="text-sm font-bold tracking-tight text-slate-900">Pusdalops Seismic ETL</div>
+            <div className="text-sm font-bold tracking-tight text-slate-900">Agregator Gempa ETL</div>
             <div className="mt-1 text-xs text-slate-500">BMKG · USGS · GDACS</div>
           </div>
 
@@ -75,7 +75,7 @@ export default function App() {
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setActiveTab(item.key)}
+                  onClick={() => navigate(item.key)}
                   className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-slate-900 text-white'
@@ -103,7 +103,7 @@ export default function App() {
           <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
           <aside className="relative z-10 flex w-64 flex-col bg-white border-r border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-              <span className="text-sm font-bold text-slate-900">Pusdalops Seismic ETL</span>
+              <span className="text-sm font-bold text-slate-900">Agregator Gempa ETL</span>
               <button
                 type="button"
                 aria-label="Tutup menu navigasi"
@@ -122,7 +122,7 @@ export default function App() {
                     key={item.key}
                     type="button"
                     onClick={() => {
-                      setActiveTab(item.key);
+                      navigate(item.key);
                       setMobileMenuOpen(false);
                     }}
                     className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap ${
@@ -195,6 +195,7 @@ export default function App() {
         )}
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-6">
+          {activeTab === 'guide' && <GuideView snapshot={snapshot} onNavigate={navigate} />}
           {activeTab === 'overview' && (
             <OverviewView snapshot={snapshot} onInspectEvent={handleInspectEvent} />
           )}
@@ -207,14 +208,6 @@ export default function App() {
           )}
           {activeTab === 'nlp' && <NlpDlqView snapshot={snapshot} />}
           {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
-          {activeTab === 'deploy' && (
-            <DeployGuideView
-              snapshot={snapshot}
-              onDownloadZip={handleDownloadZip}
-              zipStatus={zipStatus}
-              zipMessage={zipMessage}
-            />
-          )}
         </main>
       </div>
     </div>

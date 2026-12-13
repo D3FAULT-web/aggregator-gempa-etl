@@ -255,14 +255,14 @@ export function EventsView({ snapshot, selectedEventId, onSelectEvent }: EventsV
         <div className="flex flex-col gap-1 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Evaluasi Presisi Entity Matching (50 Sampel Acak Lintas Lembaga)
+              50 Sampel Acak Pasangan Lintas Lembaga untuk Verifikasi Manual
             </h3>
             <p className="text-xs text-slate-500">
-              Ambang batas: selisih waktu &le; 120 dtk, jarak Haversine &le; 150 km, selisih magnitudo &le; 0,8
+              Ambang batas: selisih waktu &le; 120 dtk, jarak Haversine &le; 150 km, selisih magnitudo &le; 0,8. Semua sampel memenuhi ambang secara otomatis; presisi sebenarnya diukur dari cek manual di docs/charts/eval_50_samples.csv.
             </p>
           </div>
-          <div className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
-            Presisi: {snapshot.matching_eval_50.precision_pct}% · Rerata dt={snapshot.matching_eval_50.avg_dt_sec}s · Rerata jarak={snapshot.matching_eval_50.avg_dist_km} km
+          <div className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+            Rerata dt={snapshot.matching_eval_50.avg_dt_sec}s · Rerata jarak={snapshot.matching_eval_50.avg_dist_km} km
           </div>
         </div>
         <div className="mt-3 overflow-x-auto">

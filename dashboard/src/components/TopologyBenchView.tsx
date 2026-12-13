@@ -141,7 +141,7 @@ export function TopologyBenchView({ snapshot }: TopologyBenchViewProps) {
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">{b.avg_duration_s}</td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">{b.avg_throughput_msg_s} msg/s</td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">
-                    {b.p50_latency_ms} / {b.p95_latency_ms}
+                    {b.p50_latency_ms || b.p95_latency_ms ? `${b.p50_latency_ms} / ${b.p95_latency_ms}` : 'tidak diukur'}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold text-emerald-700 tabular-nums">
                     {b.lost_messages}
