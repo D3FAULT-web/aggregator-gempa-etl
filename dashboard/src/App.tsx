@@ -122,29 +122,39 @@ export default function App() {
   );
 
   const info = (
-    <dl className="space-y-2 border-t border-slate-200 p-4 text-xs leading-snug">
-      <div>
-        <dt className="text-slate-400">Snapshot</dt>
-        <dd className="font-medium text-slate-700">{longDate(snapshot.generated_at)}</dd>
-      </div>
-      <div>
-        <dt className="text-slate-400">Data</dt>
-        <dd className="font-medium text-slate-700">{longDate(PERIOD_START)} – {longDate(PERIOD_END)}</dd>
-      </div>
-      <div className="text-slate-500">
-        Kelompok 4 · Kelas 2026B
-        <br />
-        Komputasi Berbasis Jaringan
-      </div>
+    <div className="space-y-5 border-t border-slate-200 p-4">
+      <section>
+        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">Data snapshot</h3>
+        <dl className="mt-2 divide-y divide-slate-200 rounded-xl bg-slate-50 text-xs">
+          <div className="px-3 py-2.5">
+            <dt className="text-slate-500">Diekspor</dt>
+            <dd className="mt-0.5 font-semibold text-slate-900">{longDate(snapshot.generated_at)}</dd>
+          </div>
+          <div className="px-3 py-2.5">
+            <dt className="text-slate-500">Periode data</dt>
+            <dd className="mt-0.5 font-semibold text-slate-900">
+              {longDate(PERIOD_START)} –<br />
+              {longDate(PERIOD_END)}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section>
+        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">Proyek</h3>
+        <p className="mt-2 text-[13px] font-semibold leading-snug text-slate-900">Kelompok 4 · Kelas 2026B</p>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500">Komputasi Berbasis Jaringan</p>
+      </section>
+
       <a
         href="https://github.com/D3FAULT-web/aggregator-gempa-etl"
         target="_blank"
         rel="noreferrer"
-        className="mt-1 flex min-h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:border-slate-900 hover:text-slate-900"
+        className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-slate-900 text-[13px] font-medium text-white hover:bg-slate-700"
       >
-        <Code2 className="h-3.5 w-3.5" /> Source code here
+        <Code2 className="h-4 w-4" /> Source code here
       </a>
-    </dl>
+    </div>
   );
 
   const brand = (wide: boolean) => (
