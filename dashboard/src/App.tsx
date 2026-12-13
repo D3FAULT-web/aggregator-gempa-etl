@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, GitMerge, Languages, Map as MapIcon, Menu, Network, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { BookOpen, Code2, GitMerge, Languages, Map as MapIcon, Menu, Network, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import rawSnapshot from './data/etl_snapshot.json';
 import type { EtlSnapshot } from './types/etl';
 import { OverviewView } from './components/OverviewView';
@@ -121,6 +121,32 @@ export default function App() {
     </nav>
   );
 
+  const info = (
+    <dl className="space-y-2 border-t border-slate-200 p-4 text-xs leading-snug">
+      <div>
+        <dt className="text-slate-400">Snapshot</dt>
+        <dd className="font-medium text-slate-700">{longDate(snapshot.generated_at)}</dd>
+      </div>
+      <div>
+        <dt className="text-slate-400">Data</dt>
+        <dd className="font-medium text-slate-700">{longDate(PERIOD_START)} – {longDate(PERIOD_END)}</dd>
+      </div>
+      <div className="text-slate-500">
+        Kelompok 4 · Kelas 2026B
+        <br />
+        Komputasi Berbasis Jaringan
+      </div>
+      <a
+        href="https://github.com/D3FAULT-web/aggregator-gempa-etl"
+        target="_blank"
+        rel="noreferrer"
+        className="mt-1 flex min-h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:border-slate-900 hover:text-slate-900"
+      >
+        <Code2 className="h-3.5 w-3.5" /> Source code here
+      </a>
+    </dl>
+  );
+
   const brand = (wide: boolean) => (
     <button type="button" onClick={() => navigate('guide')} className={`flex items-center gap-2.5 text-left ${wide ? '' : 'justify-center'}`}>
       <img src="/favicon.svg" alt="Lindu" className="h-8 w-8 shrink-0" />
@@ -155,23 +181,7 @@ export default function App() {
           </button>
         )}
         {nav(open)}
-        {open && (
-          <dl className="space-y-2 border-t border-slate-200 p-4 text-xs leading-snug">
-            <div>
-              <dt className="text-slate-400">Snapshot</dt>
-              <dd className="font-medium text-slate-700">{longDate(snapshot.generated_at)}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-400">Data</dt>
-              <dd className="font-medium text-slate-700">{longDate(PERIOD_START)} – {longDate(PERIOD_END)}</dd>
-            </div>
-            <div className="text-slate-500">
-              Kelompok 4 · Kelas 2026B
-              <br />
-              Komputasi Berbasis Jaringan
-            </div>
-          </dl>
-        )}
+        {open && info}
       </aside>
 
       {/* Drawer layar kecil */}
@@ -186,6 +196,7 @@ export default function App() {
               </button>
             </div>
             {nav(true)}
+            {info}
           </aside>
         </div>
       )}
@@ -208,14 +219,6 @@ export default function App() {
           {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
         </main>
 
-        <footer className="border-t border-slate-200">
-          <div className="mx-auto max-w-[1240px] px-4 py-6 text-xs text-slate-500 sm:px-8">
-            Lindu · UAS Komputasi Berbasis Jaringan, S2 Informatika Unesa · Kode:{' '}
-            <a className="underline underline-offset-2 hover:text-slate-900" href="https://github.com/D3FAULT-web/aggregator-gempa-etl">
-              github.com/D3FAULT-web/aggregator-gempa-etl
-            </a>
-          </div>
-        </footer>
       </div>
     </div>
   );
