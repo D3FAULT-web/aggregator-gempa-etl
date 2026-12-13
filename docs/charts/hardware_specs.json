@@ -1,8 +1,8 @@
 {
   "os": "Windows 11",
   "machine": "AMD64",
-  "processor": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
-  "cpu_cores_logical": 8,
-  "ram_gb": 15.75,
-  "python_version": "3.12.10"
+  "processor": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "cpu_cores_logical": 12,
+  "ram_gb": 15.63,
+  "python_version": "3.13.12"
 }
