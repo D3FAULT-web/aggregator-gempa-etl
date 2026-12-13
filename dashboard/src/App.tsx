@@ -1,82 +1,169 @@
 import { useState } from 'react';
+import { BookOpen, GitMerge, Languages, Map as MapIcon, Menu, Network, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import rawSnapshot from './data/etl_snapshot.json';
 import type { EtlSnapshot } from './types/etl';
 import { OverviewView } from './components/OverviewView';
 import { EventsView } from './components/EventsView';
 import { NlpDlqView } from './components/NlpDlqView';
 import { TopologyBenchView } from './components/TopologyBenchView';
-import { GuideView, type TabKey } from './components/GuideView';
+import { GUIDE_SECTIONS, GuideView, type TabKey } from './components/GuideView';
 
 const snapshot = rawSnapshot as unknown as EtlSnapshot;
 
-const NAV: Array<{ key: TabKey; label: string }> = [
-  { key: 'guide', label: 'Alur sistem' },
-  { key: 'overview', label: 'Peta & ringkasan' },
-  { key: 'events', label: 'Kejadian & pencocokan' },
-  { key: 'nlp', label: 'NLP & data ditolak' },
-  { key: 'topology', label: 'Kanal & benchmark' },
+const NAV: Array<{ key: TabKey; label: string; icon: typeof BookOpen }> = [
+  { key: 'guide', label: 'Alur sistem', icon: BookOpen },
+  { key: 'overview', label: 'Peta & ringkasan', icon: MapIcon },
+  { key: 'events', label: 'Kejadian & pencocokan', icon: GitMerge },
+  { key: 'nlp', label: 'NLP & data ditolak', icon: Languages },
+  { key: 'topology', label: 'Kanal & benchmark', icon: Network },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('guide');
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [open, setOpen] = useState(true); // desktop: lebar penuh atau ikon saja
+  const [drawer, setDrawer] = useState(false); // layar kecil
 
   const navigate = (tab: TabKey, eventId?: number) => {
     if (eventId !== undefined) setSelectedEventId(eventId);
     setActiveTab(tab);
+    setDrawer(false);
     window.scrollTo({ top: 0 });
   };
 
+  const goSection = (id: string) => {
+    setDrawer(false);
+    if (activeTab !== 'guide') {
+      setActiveTab('guide');
+      window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 50);
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const nav = (wide: boolean) => (
+    <nav aria-label="Halaman" className="flex-1 space-y-1 overflow-y-auto p-3">
+      {NAV.map((item) => {
+        const Icon = item.icon;
+        const active = activeTab === item.key;
+        return (
+          <div key={item.key}>
+            <button
+              type="button"
+              title={wide ? undefined : item.label}
+              onClick={() => navigate(item.key)}
+              aria-current={active ? 'page' : undefined}
+              className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-colors ${
+                active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              } ${wide ? '' : 'justify-center px-0'}`}
+            >
+              <Icon className="h-[18px] w-[18px] shrink-0" />
+              {wide && <span className="truncate">{item.label}</span>}
+            </button>
+            {wide && item.key === 'guide' && active && (
+              <div className="mb-2 ml-[21px] mt-1 space-y-0.5 border-l border-slate-200 pl-3">
+                {GUIDE_SECTIONS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => goSection(id)}
+                    className="block min-h-8 w-full rounded-lg px-2 text-left text-[13px] text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const brand = (wide: boolean) => (
+    <button type="button" onClick={() => navigate('guide')} className={`flex items-center gap-2.5 text-left ${wide ? '' : 'justify-center'}`}>
+      <img src="/favicon.svg" alt="Lindu" className="h-8 w-8 shrink-0" />
+      {wide && (
+        <span>
+          <span className="block text-[17px] font-semibold leading-none tracking-tight">Lindu</span>
+          <span className="mt-1 block text-xs leading-tight text-slate-500">Tiga lembaga, satu catatan gempa</span>
+        </span>
+      )}
+    </button>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex max-w-[1240px] flex-col gap-2 px-4 py-3 sm:px-6 md:flex-row md:items-center md:justify-between">
-          <button type="button" onClick={() => navigate('guide')} className="flex items-center gap-2.5 text-left">
-            <img src="/favicon.svg" alt="" className="h-8 w-8" />
-            <span>
-              <span className="block text-[17px] font-semibold leading-none tracking-tight">Lindu</span>
-              <span className="mt-1 block text-xs leading-none text-slate-500">Tiga lembaga, satu catatan gempa</span>
-            </span>
+    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      {/* Sidebar desktop */}
+      <aside
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${
+          open ? 'w-64' : 'w-[72px]'
+        }`}
+      >
+        <div className={`flex items-center border-b border-slate-200 px-4 py-4 ${open ? 'justify-between' : 'justify-center'}`}>
+          {brand(open)}
+          {open && (
+            <button type="button" onClick={() => setOpen(false)} aria-label="Ciutkan menu" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+              <PanelLeftClose className="h-[18px] w-[18px]" />
+            </button>
+          )}
+        </div>
+        {!open && (
+          <button type="button" onClick={() => setOpen(true)} aria-label="Buka menu" title="Buka menu" className="mx-auto mt-3 rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+            <PanelLeftOpen className="h-[18px] w-[18px]" />
           </button>
-          <nav aria-label="Halaman" className="-mx-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
-            {NAV.map((item) => {
-              const active = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigate(item.key)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`min-h-10 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors ${
-                    active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-[1240px] px-4 py-8 sm:px-6">
-        {activeTab === 'guide' && <GuideView snapshot={snapshot} onNavigate={navigate} />}
-        {activeTab === 'overview' && <OverviewView snapshot={snapshot} onInspectEvent={(id) => navigate('events', id)} />}
-        {activeTab === 'events' && (
-          <EventsView snapshot={snapshot} selectedEventId={selectedEventId} onSelectEvent={setSelectedEventId} />
         )}
-        {activeTab === 'nlp' && <NlpDlqView snapshot={snapshot} />}
-        {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
-      </main>
+        {nav(open)}
+        {open && (
+          <div className="border-t border-slate-200 p-4 text-xs leading-relaxed text-slate-500">
+            Snapshot {snapshot.generated_at.slice(0, 10)} · data {snapshot.period}
+          </div>
+        )}
+      </aside>
 
-      <footer className="border-t border-slate-200">
-        <div className="mx-auto max-w-[1240px] px-4 py-6 text-xs text-slate-500 sm:px-6">
-          Lindu · Kelompok 4, UAS Komputasi Berbasis Jaringan, S2 Informatika Unesa · Data: snapshot eksekusi lokal Docker, diekspor {snapshot.generated_at.slice(0, 10)}. Kode:{' '}
-          <a className="underline underline-offset-2 hover:text-slate-900" href="https://github.com/D3FAULT-web/aggregator-gempa-etl">
-            github.com/D3FAULT-web/aggregator-gempa-etl
-          </a>
+      {/* Drawer layar kecil */}
+      {drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setDrawer(false)} />
+          <aside className="relative flex h-full w-72 flex-col bg-white">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+              {brand(true)}
+              <button type="button" onClick={() => setDrawer(false)} aria-label="Tutup menu" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </div>
+            {nav(true)}
+          </aside>
         </div>
-      </footer>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+          <button type="button" onClick={() => setDrawer(true)} aria-label="Buka menu" className="rounded-lg border border-slate-200 p-2">
+            <Menu className="h-[18px] w-[18px]" />
+          </button>
+          {brand(true)}
+        </header>
+
+        <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-8 sm:px-8">
+          {activeTab === 'guide' && <GuideView snapshot={snapshot} onNavigate={navigate} />}
+          {activeTab === 'overview' && <OverviewView snapshot={snapshot} onInspectEvent={(id) => navigate('events', id)} />}
+          {activeTab === 'events' && (
+            <EventsView snapshot={snapshot} selectedEventId={selectedEventId} onSelectEvent={setSelectedEventId} />
+          )}
+          {activeTab === 'nlp' && <NlpDlqView snapshot={snapshot} />}
+          {activeTab === 'topology' && <TopologyBenchView snapshot={snapshot} />}
+        </main>
+
+        <footer className="border-t border-slate-200">
+          <div className="mx-auto max-w-[1240px] px-4 py-6 text-xs text-slate-500 sm:px-8">
+            Lindu · UAS Komputasi Berbasis Jaringan, S2 Informatika Unesa · Kode:{' '}
+            <a className="underline underline-offset-2 hover:text-slate-900" href="https://github.com/D3FAULT-web/aggregator-gempa-etl">
+              github.com/D3FAULT-web/aggregator-gempa-etl
+            </a>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }
