@@ -169,6 +169,51 @@ class TestPipelineCore(unittest.TestCase):
         self.assertEqual(c_fl["event_type"], "banjir")
         self.assertEqual(c_fl["severity"], "tinggi")
 
+    def test_nlp_real_variants_from_audit(self):
+        # Varian Wilayah BMKG asli yang dulu gagal terurai (audit 13 Des 2026)
+        cases = {
+            "Pusat gempa berada di darat 63 Tenggara Maluku Tengah": "63 km Tenggara Maluku Tengah (Darat)",
+            "Pusat gempa berada di laut 74 Km Tenggara, Bonebolango, Gorontalo": "74 km Tenggara Bonebolango, Gorontalo (Laut)",
+            "Pusat gempa berada dilaut 125 Tenggara Bitung": "125 km Tenggara Bitung (Laut)",
+            "Pusat gempa berada didarat 209 BaratLaut Pulau Karatung": "209 km Barat Laut Pulau Karatung (Darat)",
+            "Pusat gempa berada di darat 5 km arah barat-laut Pendolo, Poso": "5 km Barat Laut Pendolo, Poso (Darat)",
+            "Pusat gempa berada di darat barat daya Loea, Kolaka Timur": "Barat Daya Loea, Kolaka Timur (Darat)",
+            "Pusat gempa berada di laut 33 km Jembrana": "33 km Jembrana (Laut)",
+            "Pusat gempa berada di 45 Km Barat Laut Kota Sabang": "45 km Barat Laut Kota Sabang",
+        }
+        for raw, expected in cases.items():
+            w = parse_wilayah(raw)
+            self.assertTrue(w["parsed"], raw)
+            self.assertEqual(w["formatted"], expected)
+        self.assertFalse(parse_wilayah("Kabupaten Tasikmalaya")["parsed"])
+
+        # MMI dengan angka Arab
+        d = parse_dirasakan("2 Ciwidey, 2 Banjaran, 3 Cimaung")
+        self.assertEqual(d["mmi_max"], 3)
+        self.assertEqual(d["entries"][0]["region"], "Ciwidey")
+
+        # GDACS: "from: 18" bukan magnitudo; populasi format asli GDACS
+        self.assertIsNone(parse_gdacs_text("Tropical Cyclone X", "in Indonesia from: 18 Apr 2025")["magnitude"])
+        self.assertEqual(parse_gdacs_text("Green earthquake (Magnitude 4.5M, Depth:10km) in Indonesia, 10 thousand in 100km.")["population"], 10000)
+
+        # GDACS siklon: magnitudo 0; gempa lepas pantai: wilayah tidak "Earthquake in"
+        c_tc, _, _ = transform_record({"source": "gdacs", "raw_record": {
+            "eventtype": "TC", "eventid": "1", "fromdate": "2025-04-18T00:00:00", "lat": -10.0, "lon": 120.0,
+            "name": "Tropical Cyclone THIRTYONE-25",
+            "htmldescription": "Green Tropical Cyclone THIRTYONE-25 in Australia, Indonesia from: 18 Apr 2025  to: 22 Apr 2025 .",
+        }}, now_utc=self.ref_now)
+        self.assertEqual(c_tc["magnitude"], 0.0)
+        c_off, _, meta = transform_record({"source": "gdacs", "raw_record": {
+            "eventtype": "EQ", "eventid": "2", "fromdate": "2024-12-27T22:39:57", "lat": -6.0, "lon": 130.0,
+            "name": "Earthquake in ", "country": "",
+            "htmldescription": "Green M 4.8 Earthquake off-shore at: 27 Dec 2024 22:39:57.",
+            "severitydata": {"severity": 4.8, "severitytext": "Magnitude 4.8M, Depth:35km"},
+        }}, now_utc=self.ref_now)
+        self.assertEqual(c_off["region"], "Lepas pantai")
+        self.assertEqual(c_off["magnitude"], 4.8)
+        self.assertEqual(c_off["depth_km"], 35.0)
+        self.assertTrue(meta["wilayah_parsed"])
+
     def test_geospatial_and_lock_order(self):
         dist = haversine_km(-6.2, 106.8, -6.9175, 107.6191)
         self.assertTrue(110.0 <= dist <= 130.0)

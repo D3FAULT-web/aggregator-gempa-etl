@@ -71,17 +71,22 @@ GDACS_EVENT_TYPE_MAP = {
 }
 
 _ARAH_ID_PATTERN = "|".join(sorted(ARAH_ID_MAP.keys(), key=len, reverse=True))
+# Jarak, satuan "km", dan arah dibuat opsional karena arsip BMKG memuat varian
+# "63 Tenggara X", "74 Km Tenggara, X", "dilaut 125 ...", "barat daya X", "33 km X".
 _WILAYAH_RE = re.compile(
-    rf"(?:pusat\s+gempa\s+berada\s+di\s*(?P<medium>darat|laut)\s*,?\s*)?"
-    rf"(?P<dist>\d+(?:[.,]\d+)?)\s*km\s+(?:arah\s+)?"
-    rf"(?P<arah>{_ARAH_ID_PATTERN})\s+"
-    rf"(?P<lokasi>.+)",
+    rf"^(?:pusat\s+gempa\s+berada\s+)?(?:di\s*(?=darat|laut|\d))?(?:(?P<medium>darat|laut)\b\s*,?\s*)?"
+    rf"(?:(?P<dist>\d+(?:[.,]\d+)?)\s*(?:km\b)?\s*,?\s*)?(?:arah\s+)?"
+    rf"(?:(?P<arah>{_ARAH_ID_PATTERN})\b\s*,?\s*)?"
+    rf"(?P<lokasi>.+)$",
     re.IGNORECASE,
 )
+_ARAH_HYPHEN_RE = re.compile(r"\b(barat|timur)\s*-\s*(laut|daya)\b", re.IGNORECASE)
 
 _ROMAN_TOKEN = r"(?:XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)"
+# Sebagian kecil arsip menulis skala MMI dengan angka Arab ("2 Ciwidey").
+_MMI_TOKEN = rf"(?:{_ROMAN_TOKEN}|1[0-2]|[1-9])"
 _MMI_PREFIX_RE = re.compile(
-    rf"^(?P<r1>{_ROMAN_TOKEN})(?:\s*[-–]\s*(?P<r2>{_ROMAN_TOKEN}))?\s+(?P<loc>.+)$"
+    rf"^(?P<r1>{_MMI_TOKEN})(?:\s*[-–]\s*(?P<r2>{_MMI_TOKEN}))?\s+(?P<loc>.+)$"
 )
 _MMI_SUFFIX_RE = re.compile(
     rf"^(?P<loc>.+?)\s+(?P<r1>{_ROMAN_TOKEN})(?:\s*[-–]\s*(?P<r2>{_ROMAN_TOKEN}))?$"
@@ -118,20 +123,27 @@ def parse_wilayah(text: str | None) -> dict[str, Any]:
     """NLP 1: Mengurai teks Wilayah BMKG menjadi medium, jarak, arah, dan nama wilayah."""
     if not text or not str(text).strip():
         return {"parsed": False, "medium": None, "distance_km": None, "direction": None, "location": None, "formatted": ""}
-    raw = str(text).strip()
-    m = _WILAYAH_RE.search(raw)
-    if not m:
+    raw = _ARAH_HYPHEN_RE.sub(r"\1 \2", str(text).strip())
+    m = _WILAYAH_RE.match(raw)
+    if not m or not (m.group("medium") or m.group("dist") or m.group("arah")):
         cleaned = _normalize_region_abbrev(raw)
         return {"parsed": False, "medium": None, "distance_km": None, "direction": None, "location": cleaned, "formatted": cleaned}
 
     medium = m.group("medium").capitalize() if m.group("medium") else None
-    dist = float(m.group("dist").replace(",", "."))
-    arah_key = re.sub(r"[\s-]+", " ", m.group("arah").strip().lower())
-    arah = ARAH_ID_MAP.get(arah_key, ARAH_ID_MAP.get(arah_key.replace(" ", ""), m.group("arah").strip().title()))
+    dist = float(m.group("dist").replace(",", ".")) if m.group("dist") else None
+    arah = None
+    if m.group("arah"):
+        arah_key = re.sub(r"[\s-]+", " ", m.group("arah").strip().lower())
+        arah = ARAH_ID_MAP.get(arah_key, ARAH_ID_MAP.get(arah_key.replace(" ", ""), m.group("arah").strip().title()))
     lokasi = _normalize_region_abbrev(m.group("lokasi"))
 
-    dist_str = str(int(dist)) if dist.is_integer() else f"{dist:.1f}"
-    formatted = f"{dist_str} km {arah} {lokasi}"
+    parts = []
+    if dist is not None:
+        parts.append(f"{int(dist) if dist.is_integer() else f'{dist:.1f}'} km")
+    if arah:
+        parts.append(arah)
+    parts.append(lokasi)
+    formatted = " ".join(parts)
     if medium:
         formatted = f"{formatted} ({medium})"
 
@@ -143,6 +155,10 @@ def parse_wilayah(text: str | None) -> dict[str, Any]:
         "location": lokasi,
         "formatted": formatted,
     }
+
+
+def _mmi_value(token: str) -> int | None:
+    return int(token) if token.isdigit() else ROMAN_MMI.get(token.upper())
 
 
 def parse_dirasakan(text: str | None) -> dict[str, Any]:
@@ -157,8 +173,8 @@ def parse_dirasakan(text: str | None) -> dict[str, Any]:
         norm = re.sub(r"\s+", " ", part).strip()
         m = _MMI_PREFIX_RE.match(norm) or _MMI_SUFFIX_RE.match(norm)
         if m:
-            r1 = ROMAN_MMI.get(m.group("r1").upper())
-            r2 = ROMAN_MMI.get(m.group("r2").upper()) if m.group("r2") else r1
+            r1 = _mmi_value(m.group("r1"))
+            r2 = _mmi_value(m.group("r2")) if m.group("r2") else r1
             loc = _normalize_region_abbrev(m.group("loc"))
             if r1 is not None:
                 hi = max(r1, r2 or r1)
@@ -209,7 +225,8 @@ def parse_gdacs_text(title: str | None, description: str | None = None, extra: s
     depth = None
     pop = None
 
-    m_mag = re.search(r"(?:Magnitude|M)\s*[:=]?\s*(\d+(?:[.,]\d+)?)", combined, re.IGNORECASE)
+    # \b mencegah "from: 18" pada teks siklon terbaca sebagai magnitudo 18.
+    m_mag = re.search(r"\b(?:Magnitude|M)\s*[:=]?\s*(\d+(?:[.,]\d+)?)", combined, re.IGNORECASE)
     if m_mag:
         mag = float(m_mag.group(1).replace(",", "."))
 
@@ -217,8 +234,9 @@ def parse_gdacs_text(title: str | None, description: str | None = None, extra: s
     if m_depth:
         depth = float(m_depth.group(1).replace(",", "."))
 
+    # GDACS menulis "10 thousand in 100km" / "20 thousand in MMI I", bukan selalu "people".
     m_pop = re.search(
-        r"(\d[\d,\.]*)\s*(million|thousand)?\s*(?:people|inhabitants|population)",
+        r"(\d[\d,\.]*)\s*(million|thousand)?\s*(?:people|inhabitants|population|in\s+(?:\d+\s*km|MMI))",
         combined,
         re.IGNORECASE,
     )
@@ -460,18 +478,21 @@ def transform_record(
         extra = f"{sev_text} {grec.get('htmldescription') or ''} {grec.get('population_text') or ''}"
         g_info = parse_gdacs_text(title, desc, extra=extra)
         meta["gdacs_text_parsed"] = g_info["parsed"]
+        pop_fallback = _parse_float(grec.get("population_value"))
+        meta["gdacs_population"] = g_info["population"] if g_info["population"] is not None else (
+            int(pop_fallback) if pop_fallback is not None else None
+        )
 
-        mag = g_info["magnitude"]
-        if mag is None and event_type == "gempa":
-            mag = _parse_float(grec.get("severity_value") or sev_data.get("severity"))
-        if mag is None and event_type != "gempa":
-            mag = 0.0
+        if event_type == "gempa":
+            mag = g_info["magnitude"]
+            if mag is None:
+                mag = _parse_float(grec.get("severity_value") or sev_data.get("severity"))
+        else:
+            mag = 0.0  # magnitudo tidak bermakna untuk banjir/siklon/gunung api
 
         depth = g_info["depth_km"]
         if depth is None:
-            depth = _parse_float(grec.get("depth"))
-        if depth is None and event_type == "gempa":
-            depth = 10.0
+            depth = _parse_float(grec.get("depth"))  # tetap None bila tidak ada; tidak diisi nilai karangan
 
         ev_id = grec.get("eventid") or grec.get("feature_id")
         source_id = f"{raw_et}_{ev_id}" if ev_id else ""
@@ -480,8 +501,18 @@ def transform_record(
             return None, "format_rusak", meta
 
         country = str(grec.get("country") or "").strip()
-        region = country or title.strip()
+        region = country
+        if not region:
+            # GDACS mengosongkan country untuk gempa lepas pantai ("Earthquake off-shore at: ...").
+            for s in (title, str(grec.get("htmldescription") or "")):
+                m_in = re.search(r"\bin\s+([A-Z][^,.(]*?)(?:\s+\d{1,2}/\d|\s+at:|\s+from:|[,.(]|$)", s)
+                if m_in:
+                    region = m_in.group(1).strip()
+                    break
+            if not region and "off-shore" in f"{title} {grec.get('htmldescription') or ''}".lower():
+                region = "Lepas pantai"
         meta["wilayah_parsed"] = bool(region)
+        region = region or title.strip()
 
         mmi_max = None
         tsunami = "tsunami" in f"{title} {desc}".lower()
