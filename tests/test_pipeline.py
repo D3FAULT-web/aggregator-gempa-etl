@@ -214,6 +214,12 @@ class TestPipelineCore(unittest.TestCase):
         self.assertEqual(c_off["depth_km"], 35.0)
         self.assertTrue(meta["wilayah_parsed"])
 
+        # Extract GDACS: feed global disaring ke kotak Indonesia
+        from src.extract_worker import _gdacs_in_bbox
+        self.assertFalse(_gdacs_in_bbox({"georss:point": "64.0 -22.0"}))
+        self.assertTrue(_gdacs_in_bbox({"georss:point": "-6.95 126.96"}))
+        self.assertTrue(_gdacs_in_bbox({}))  # koordinat rusak diteruskan ke Transform
+
     def test_geospatial_and_lock_order(self):
         dist = haversine_km(-6.2, 106.8, -6.9175, 107.6191)
         self.assertTrue(110.0 <= dist <= 130.0)

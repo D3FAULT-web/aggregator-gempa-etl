@@ -1,5 +1,6 @@
 import json
 import os
+import time
 try:
     import psycopg2
     from psycopg2.extras import Json
@@ -73,6 +74,12 @@ def handle_archive(ch, method, properties, body):
             conn.commit()
 
         ch.basic_ack(delivery_tag=method.delivery_tag)
+    except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+        # DB tidak tersedia (bukan data rusak): kembalikan ke antrean agar tidak hilang ke q.dead.
+        _close_pg_conn()
+        print(f"[Archive] PostgreSQL tidak tersedia, pesan dikembalikan ke antrean: {exc}")
+        time.sleep(2)
+        ch.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
     except Exception as exc:
         if _PG_CONN is not None and not _PG_CONN.closed:
             try:

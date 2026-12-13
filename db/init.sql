@@ -72,6 +72,11 @@ SELECT
     MAX(magnitude) AS max_magnitude,
     COUNT(*) FILTER (WHERE source_count > 1) AS multi_source_confirmed,
     COUNT(*) FILTER (WHERE severity = 'tinggi') AS high_severity_count
-FROM events
+FROM events e
+-- Hanya gempa: kejadian banjir/siklon/gunung api GDACS (source_id bukan EQ_) tidak ikut dihitung
+WHERE NOT EXISTS (
+    SELECT 1 FROM event_reports er
+    WHERE er.event_id = e.event_id AND er.source = 'gdacs' AND er.source_id !~ '^EQ_'
+)
 GROUP BY DATE(event_time AT TIME ZONE 'UTC')
 ORDER BY event_date_utc DESC;

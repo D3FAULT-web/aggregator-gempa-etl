@@ -191,13 +191,25 @@ def fetch_usgs_live(hours: int = 24, timeout: int = 30) -> tuple[str, list[dict]
     return "csv", parse_usgs_csv(resp.text)
 
 
+def _gdacs_in_bbox(rec: dict) -> bool:
+    """Feed GDACS bersifat global; saring ke kotak Indonesia seperti query USGS agar q.dead hanya berisi data bermasalah."""
+    lat, lon = rec.get("lat"), rec.get("lon")
+    if (lat is None or lon is None) and rec.get("georss:point"):
+        parts = str(rec["georss:point"]).split()
+        lat, lon = (parts + [None, None])[:2]
+    try:
+        return ID_MIN_LAT <= float(lat) <= ID_MAX_LAT and ID_MIN_LON <= float(lon) <= ID_MAX_LON
+    except (TypeError, ValueError):
+        return True  # koordinat rusak tetap diteruskan agar Transform menolaknya dengan alasan format_rusak
+
+
 def fetch_gdacs_live(timeout: int = 30) -> tuple[str, list[dict]]:
     try:
         resp = requests.get(GDACS_RSS_URL, headers={"User-Agent": "curl/8.0.1"}, timeout=timeout)
         resp.raise_for_status()
         records = parse_gdacs_xml(resp.content)
         if records:
-            return "xml", records
+            return "xml", [r for r in records if _gdacs_in_bbox(r)]
     except Exception:
         pass
 
@@ -212,7 +224,7 @@ def fetch_gdacs_live(timeout: int = 30) -> tuple[str, list[dict]]:
     headers = dict(HTTP_HEADERS, Accept="application/json")
     resp = requests.get(GDACS_API_URL, params=params, headers=headers, timeout=timeout)
     resp.raise_for_status()
-    return "geojson", parse_gdacs_geojson(resp.json())
+    return "geojson", [r for r in parse_gdacs_geojson(resp.json()) if _gdacs_in_bbox(r)]
 
 
 def _month_ranges(start_str: str, end_str: str) -> list[tuple[str, str]]:

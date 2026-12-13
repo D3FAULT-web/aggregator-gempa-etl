@@ -39,6 +39,7 @@ services:
     container_name: kbj_scheduler
     command: python -m src.scheduler
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -47,6 +48,7 @@ services:
     build: .
     command: python -m src.extract_worker --source bmkg
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -55,6 +57,7 @@ services:
     build: .
     command: python -m src.extract_worker --source usgs
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -63,6 +66,7 @@ services:
     build: .
     command: python -m src.extract_worker --source gdacs
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -71,6 +75,7 @@ services:
     build: .
     command: python -m src.archive_worker
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -81,6 +86,7 @@ services:
     build: .
     command: python -m src.transform_worker
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -89,6 +95,7 @@ services:
     build: .
     command: python -m src.load_worker
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -99,6 +106,7 @@ services:
     build: .
     command: python -m src.alert_worker
     env_file: .env
+    restart: unless-stopped
     depends_on:
       rabbitmq:
         condition: service_healthy
