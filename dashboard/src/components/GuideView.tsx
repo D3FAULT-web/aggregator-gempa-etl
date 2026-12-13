@@ -264,10 +264,11 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
           <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Pipeline ETL berbasis RabbitMQ · BMKG, USGS, GDACS
         </div>
         <h1 className="mt-5 max-w-4xl text-[34px] font-semibold leading-[1.1] tracking-tight sm:text-5xl">
-          Tiga lembaga mencatat gempa yang sama dengan cara berbeda. <span className="text-accent">Lindu menyatukannya.</span>
+          Tiga lembaga mencatat gempa yang sama dengan cara berbeda.
+          <span className="mt-1 block text-accent">Seismara menyatukannya.</span>
         </h1>
         <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-slate-300">
-          Lindu mengambil laporan gempa dari tiga lembaga secara berkala, mengalirkannya lewat RabbitMQ, menyeragamkan teksnya, lalu memutuskan
+          Seismara mengambil laporan gempa dari tiga lembaga secara berkala, mengalirkannya lewat RabbitMQ, menyeragamkan teksnya, lalu memutuskan
           laporan mana yang sebenarnya satu gempa. Hasilnya: satu catatan per gempa, lengkap dengan versi setiap lembaga.
         </p>
         <ol className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-white/10 md:grid-cols-5">
@@ -317,7 +318,7 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
           </div>
           <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-[15px]">
             Waktu berselisih 2 detik, magnitudo berbeda 0,3, kedalaman 10 km lawan 42 km, dan BMKG menyebut Sangihe sementara dua lembaga lain
-            menyebut Filipina. Lindu harus tahu bahwa ketiganya <b>satu gempa yang sama</b>. Gempa inilah yang kita ikuti di seluruh halaman.
+            menyebut Filipina. Seismara harus tahu bahwa ketiganya <b>satu gempa yang sama</b>. Gempa inilah yang kita ikuti di seluruh halaman.
           </p>
         </Card>
       )}

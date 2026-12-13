@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Identitas Lindu: netral zinc + oranye magma. slate dipetakan ulang agar semua halaman ikut tanpa menyentuh tiap komponen. */
+/* Identitas Seismara: netral zinc + oranye magma. slate dipetakan ulang agar semua halaman ikut tanpa menyentuh tiap komponen. */
 @theme {
   --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;

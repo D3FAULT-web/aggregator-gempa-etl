@@ -132,9 +132,8 @@ export default function App() {
           </div>
           <div className="px-3 py-2.5">
             <dt className="text-slate-500">Periode data</dt>
-            <dd className="mt-0.5 font-semibold text-slate-900">
-              {longDate(PERIOD_START)} –<br />
-              {longDate(PERIOD_END)}
+            <dd className="mt-0.5 whitespace-nowrap font-semibold text-slate-900">
+              {longDate(PERIOD_START)} – {longDate(PERIOD_END)}
             </dd>
           </div>
         </dl>
@@ -159,10 +158,10 @@ export default function App() {
 
   const brand = (wide: boolean) => (
     <button type="button" onClick={() => navigate('guide')} className={`flex items-center gap-2.5 text-left ${wide ? '' : 'justify-center'}`}>
-      <img src="/favicon.svg" alt="Lindu" className="h-8 w-8 shrink-0" />
+      <img src="/favicon.svg" alt="Seismara" className="h-8 w-8 shrink-0" />
       {wide && (
         <span>
-          <span className="block text-[17px] font-semibold leading-none tracking-tight">Lindu</span>
+          <span className="block text-[17px] font-semibold leading-none tracking-tight">Seismara</span>
           <span className="mt-1 block text-xs leading-tight text-slate-500">Tiga lembaga, satu catatan gempa</span>
         </span>
       )}
