@@ -1,138 +1,102 @@
 import type { EtlSnapshot } from '../types/etl';
-import { formatPct } from '../utils/seismicUtils';
+import { Card, CardBody, CardHeader, Chip, Page, Pagination, Stat, StatGrid, Table, TD, TD_MONO, TD_R, TH, TH_R, num, pct, usePaged } from './ui';
 
 interface NlpDlqViewProps {
   snapshot: EtlSnapshot;
 }
 
+const NAME: Record<string, string> = { bmkg: 'BMKG', usgs: 'USGS', gdacs: 'GDACS' };
+
 export function NlpDlqView({ snapshot }: NlpDlqViewProps) {
   const { stats, examples } = snapshot.nlp;
+  const s = snapshot.summary;
+  const ex = usePaged(examples, 8);
+  const dead = usePaged(snapshot.dead_letter_records, 8);
 
   return (
-    <div className="space-y-6">
-      {/* NLP Coverage Summary */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">NLP Lokasi BMKG (Regex)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatPct(stats.bmkg_wilayah_parsed, stats.bmkg_total)}
-          </div>
-          <div className="mt-1 font-mono text-xs text-slate-500 tabular-nums">
-            {stats.bmkg_wilayah_parsed.toLocaleString('id-ID')} / {stats.bmkg_total.toLocaleString('id-ID')} rekaman
-          </div>
-        </div>
+    <Page
+      title="NLP & data ditolak"
+      description="Teks lokasi dari tiga lembaga ditulis bebas dan dalam dua bahasa. Halaman ini menunjukkan seberapa banyak yang berhasil diurai menjadi struktur, contoh sebelum dan sesudahnya, serta data yang ditolak beserta alasannya."
+    >
+      <StatGrid>
+        <Stat label="Wilayah BMKG terurai" value={pct(stats.bmkg_wilayah_parsed, stats.bmkg_total)} sub={`${num(stats.bmkg_wilayah_parsed)} dari ${num(stats.bmkg_total)} rekaman`} />
+        <Stat label="Skala MMI dari teks Dirasakan" value={pct(stats.bmkg_dirasakan_parsed, stats.bmkg_total)} sub={`${num(stats.bmkg_dirasakan_parsed)} dari ${num(stats.bmkg_total)} rekaman`} />
+        <Stat label="Place USGS diterjemahkan" value={pct(stats.usgs_place_parsed, stats.usgs_total)} sub={`${num(stats.usgs_place_parsed)} dari ${num(stats.usgs_total)} rekaman`} />
+        <Stat
+          label="Ditolak ke q.dead"
+          value={num(s.dead_count)}
+          tone="danger"
+          sub={Object.entries(s.dead_by_reason).map(([k, v]) => `${k} ${num(v)}`).join(' · ')}
+        />
+      </StatGrid>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">NLP Skala MMI Dirasakan</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatPct(stats.bmkg_dirasakan_parsed, stats.bmkg_total)}
-          </div>
-          <div className="mt-1 font-mono text-xs text-slate-500 tabular-nums">
-            {stats.bmkg_dirasakan_parsed.toLocaleString('id-ID')} / {stats.bmkg_total.toLocaleString('id-ID')} rekaman
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Terjemahan Arah USGS (16 Arah)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {formatPct(stats.usgs_place_parsed, stats.usgs_total)}
-          </div>
-          <div className="mt-1 font-mono text-xs text-slate-500 tabular-nums">
-            {stats.usgs_place_parsed.toLocaleString('id-ID')} / {stats.usgs_total.toLocaleString('id-ID')} rekaman
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Ditolak ke q.dead (kb.dlx)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-red-700 tabular-nums">
-            {snapshot.summary.dead_count}
-          </div>
-          <div className="mt-1 font-mono text-xs text-slate-500 tabular-nums">
-            luar_wilayah: {snapshot.summary.dead_by_reason.luar_wilayah ?? 0} · bukan_gempa: {snapshot.summary.dead_by_reason.bukan_gempa ?? 0}
-          </div>
-        </div>
-      </section>
-
-      {/* Before / After NLP Table */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Contoh Normalisasi Teks Dua Bahasa (Sebelum &rarr; Sesudah Tahap Transform)
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-4 py-2.5 font-semibold">Sumber</th>
-                <th className="px-4 py-2.5 font-semibold">Teks Mentah (Wilayah / place / deskripsi)</th>
-                <th className="px-4 py-2.5 font-semibold">Dirasakan / Level</th>
-                <th className="px-4 py-2.5 font-semibold">Hasil Terstruktur (region)</th>
-                <th className="px-4 py-2.5 font-semibold text-right">mmi_max</th>
+      <Card>
+        <CardHeader
+          title="Sebelum dan sesudah Transform"
+          description="Teks asli dari lembaga di kiri, hasil terstruktur di kanan. Penyebut persentase di atas mencakup rekaman yang ditolak, jadi rekaman yang lolos terurai seluruhnya."
+          actions={<Chip>{num(examples.length)} contoh</Chip>}
+        />
+        <CardBody>
+          <Table
+            minWidth={860}
+            head={
+              <>
+                <th className={TH}>Lembaga</th>
+                <th className={TH}>Teks lokasi asli</th>
+                <th className={TH}>Teks dirasakan / level</th>
+                <th className={TH}>Hasil (region)</th>
+                <th className={TH_R}>MMI</th>
+              </>
+            }
+          >
+            {ex.rows.map((e) => (
+              <tr key={`${e.source}-${e.source_id}`} className="hover:bg-slate-50">
+                <td className={`${TD} whitespace-nowrap font-semibold`}>{NAME[e.source] ?? e.source}</td>
+                <td className={`${TD} font-mono text-[12px] text-slate-600`}>{e.raw_location}</td>
+                <td className={`${TD} font-mono text-[12px] text-slate-600`}>{e.raw_felt || '-'}</td>
+                <td className={`${TD} font-medium`}>{e.clean_region}</td>
+                <td className={TD_R}>{e.mmi_max ?? '-'}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {examples.map((ex) => (
-                <tr key={`${ex.source}-${ex.source_id}`} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono font-semibold text-slate-900">
-                    {ex.source.toUpperCase()}
-                  </td>
-                  <td className="max-w-xs px-4 py-2.5 text-slate-600">{ex.raw_location}</td>
-                  <td className="max-w-xs px-4 py-2.5 text-slate-600">{ex.raw_felt}</td>
-                  <td className="max-w-xs px-4 py-2.5 font-medium text-slate-900">{ex.clean_region}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">
-                    {ex.mmi_max ?? 'null'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            ))}
+          </Table>
+          <Pagination {...ex} unit="contoh" />
+        </CardBody>
+      </Card>
 
-      {/* Dead-Letter Queue Records Table */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Inspeksi Antrean Mati q.dead (Fanout kb.dlx · {snapshot.dead_letter_records.length} Rekaman)
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Seluruh rekaman tidak valid tetap tersimpan di <code className="text-slate-700">raw_archive</code> sebagai jejak audit.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-4 py-2.5 font-semibold">Sumber</th>
-                <th className="px-4 py-2.5 font-semibold">Alasan Penolakan (reason)</th>
-                <th className="px-4 py-2.5 font-semibold">Koordinat</th>
-                <th className="px-4 py-2.5 font-semibold">Tipe Mentah</th>
-                <th className="px-4 py-2.5 font-semibold">Ringkasan Payload</th>
+      <Card>
+        <CardHeader
+          title="Data yang ditolak (q.dead)"
+          description={<>Dikirim lewat exchange fanout <code>kb.dlx</code> beserta alasannya. Payload aslinya tetap tersimpan di <code>raw_archive</code> sebagai jejak audit.</>}
+          actions={<Chip>{num(snapshot.dead_letter_records.length)} rekaman</Chip>}
+        />
+        <CardBody>
+          <Table
+            minWidth={860}
+            head={
+              <>
+                <th className={TH}>Lembaga</th>
+                <th className={TH}>Alasan</th>
+                <th className={TH}>Koordinat</th>
+                <th className={TH}>Jenis asli</th>
+                <th className={TH}>Ringkasan payload</th>
+              </>
+            }
+          >
+            {dead.rows.map((d, i) => (
+              <tr key={`${d.source}-${i}-${d.summary}`} className="hover:bg-slate-50">
+                <td className={`${TD} whitespace-nowrap font-semibold`}>
+                  {NAME[d.source] ?? d.source} <span className="font-normal text-slate-500">· {d.format.toUpperCase()}</span>
+                </td>
+                <td className={`${TD_MONO} font-medium text-red-700`}>{d.reason}</td>
+                <td className={`${TD_MONO} text-slate-600`}>{d.lat ?? '-'}, {d.lon ?? '-'}</td>
+                <td className={`${TD_MONO} text-slate-600`}>{d.event_type_raw}</td>
+                <td className={TD}>{d.summary}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {snapshot.dead_letter_records.map((dlq, idx) => (
-                <tr key={idx} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold text-slate-900">
-                    {dlq.source.toUpperCase()} ({dlq.format})
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2 font-mono font-medium text-red-700">
-                    {dlq.reason}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2 font-mono text-slate-600 tabular-nums">
-                    {dlq.lat}, {dlq.lon}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2 font-mono text-slate-600">
-                    {dlq.event_type_raw}
-                  </td>
-                  <td className="max-w-md truncate px-4 py-2 text-slate-800">{dlq.summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+            ))}
+          </Table>
+          <Pagination {...dead} unit="rekaman" />
+        </CardBody>
+      </Card>
+    </Page>
   );
 }

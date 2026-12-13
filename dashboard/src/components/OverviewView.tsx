@@ -2,6 +2,7 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import type { EtlSnapshot, MapPointTuple, SeverityLevel } from '../types/etl';
 import land from '../data/land_indonesia.json';
 import { filterMapPoints, formatUtcTimestamp, projectToMapSvg } from '../utils/seismicUtils';
+import { Card, CardBody, CardHeader, Chip, LinkButton, Page, Pagination, Segmented, SevBadge, Stat, StatGrid, Toggle, num, usePaged } from './ui';
 
 interface OverviewViewProps {
   snapshot: EtlSnapshot;
@@ -59,7 +60,7 @@ function EpicenterMap({
   const canOpen = hover ? loadedIds.has(hover[6]) : false;
 
   return (
-    <div className="relative mt-4 overflow-hidden rounded-xl border border-slate-200 bg-sky-50/60">
+    <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-sky-50/60">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className={`block h-auto w-full ${canOpen ? 'cursor-pointer' : ''}`}
@@ -148,215 +149,116 @@ export function OverviewView({ snapshot, onInspectEvent }: OverviewViewProps) {
     () => filterMapPoints(snapshot.map_points, mapSeverity, multiOnly),
     [snapshot.map_points, mapSeverity, multiOnly]
   );
-
   const loadedIds = useMemo(() => new Set(snapshot.events.map((e) => e.event_id)), [snapshot.events]);
-
-  const maxMonthly = useMemo(
-    () => Math.max(...snapshot.monthly_summary.map((m) => m.total_events), 1),
-    [snapshot.monthly_summary]
-  );
-
+  const maxMonthly = useMemo(() => Math.max(...snapshot.monthly_summary.map((m) => m.total_events), 1), [snapshot.monthly_summary]);
   const topMultiEvent = useMemo(
-    () => snapshot.events.find((e) => e.source_count === 3) ?? snapshot.events[0],
+    () => snapshot.events.find((e) => e.source_count === 3 && e.severity === 'tinggi') ?? snapshot.events[0],
     [snapshot.events]
   );
-
-  const { summary } = snapshot;
+  const alerts = usePaged(snapshot.alerts, 6);
+  const s = snapshot.summary;
 
   return (
-    <div className="space-y-6">
-      {/* 4-column KPI Strip */}
-      <section aria-label="Ringkasan Metrik Pipeline" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Rekaman Mentah Dataset (data/raw)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {summary.raw_total.toLocaleString('id-ID')}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 tabular-nums">
-            <span>BMKG {summary.raw_by_source.bmkg.toLocaleString('id-ID')}</span>
-            <span aria-hidden="true">·</span>
-            <span>USGS {summary.raw_by_source.usgs.toLocaleString('id-ID')}</span>
-            <span aria-hidden="true">·</span>
-            <span>GDACS {summary.raw_by_source.gdacs.toLocaleString('id-ID')}</span>
-          </div>
-        </div>
+    <Page
+      title="Peta & ringkasan"
+      description={`Seluruh kejadian ${snapshot.period} setelah dicocokkan antar-lembaga. Arahkan kursor ke titik di peta untuk melihat detailnya, klik untuk membukanya di halaman Kejadian.`}
+    >
+      <StatGrid>
+        <Stat label="Rekaman mentah" value={num(s.raw_total)} sub={`BMKG ${num(s.raw_by_source.bmkg)} · USGS ${num(s.raw_by_source.usgs)} · GDACS ${num(s.raw_by_source.gdacs)}`} />
+        <Stat label="Laporan tersimpan" value={num(s.clean_reports_count)} sub={`${num(s.dead_count)} ditolak · tanpa duplikat`} />
+        <Stat label="Kejadian unik" value={num(s.events_count)} sub={`gempa ${num(s.events_by_type.gempa ?? 0)} · non-gempa ${num(s.events_count - (s.events_by_type.gempa ?? 0))}`} />
+        <Stat label="Dikonfirmasi >1 lembaga" value={num(s.multi_source_confirmed_count)} sub={`2 lembaga ${num(s.two_source_count)} · 3 lembaga ${num(s.three_source_count)}`} hi />
+      </StatGrid>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Laporan Valid (event_reports)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {summary.clean_reports_count.toLocaleString('id-ID')}
-          </div>
-          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums whitespace-nowrap overflow-hidden">
-            <span>Ditolak: {summary.dead_count}</span>
-            <span aria-hidden="true">·</span>
-            <span>Idempoten uq_source_report</span>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Kejadian Terpadu (events)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {summary.events_count.toLocaleString('id-ID')}
-          </div>
-          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums whitespace-nowrap overflow-hidden">
-            <span>Gempa {summary.events_by_type.gempa?.toLocaleString('id-ID') ?? 0}</span>
-            <span aria-hidden="true">·</span>
-            <span>Non-gempa {summary.events_count - (summary.events_by_type.gempa ?? 0)}</span>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Terkonfirmasi Lintas Lembaga</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
-            {summary.multi_source_confirmed_count.toLocaleString('id-ID')}
-          </div>
-          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
-            <span>3 sumber: {summary.three_source_count}</span>
-            <span aria-hidden="true">·</span>
-            <span>2 sumber: {summary.two_source_count.toLocaleString('id-ID')}</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-red-700 font-medium">{summary.alerts_count} alert</span>
-          </div>
-        </div>
-      </section>
-
-      {/* Primary Focal Anchor: Interactive Indonesia Seismic Map */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Sebaran Episenter Wilayah Indonesia (1 Des 2024 - 30 Nov 2026)
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              Arahkan kursor ke titik untuk melihat detail · Menampilkan {visiblePoints.length.toLocaleString('id-ID')} dari {snapshot.map_points.length.toLocaleString('id-ID')} kejadian terpadu
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Filter tingkat kepentingan peta">
-              {(['all', 'tinggi', 'sedang', 'rendah'] as const).map((sev) => (
-                <button
-                  key={sev}
-                  type="button"
-                  onClick={() => setMapSeverity(sev)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                    mapSeverity === sev
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {sev === 'all' ? 'Semua' : sev.charAt(0).toUpperCase() + sev.slice(1)}
-                </button>
-              ))}
+      <Card>
+        <CardHeader
+          title="Sebaran episenter"
+          description={`Menampilkan ${num(visiblePoints.length)} dari ${num(snapshot.map_points.length)} kejadian.`}
+          actions={
+            <>
+              <Segmented
+                label="Filter tingkat"
+                value={mapSeverity}
+                onChange={setMapSeverity}
+                options={[['all', 'Semua'], ['tinggi', 'Tinggi'], ['sedang', 'Sedang'], ['rendah', 'Rendah']]}
+              />
+              <Toggle pressed={multiOnly} onClick={() => setMultiOnly((v) => !v)}>Hanya &gt;1 lembaga</Toggle>
+            </>
+          }
+        />
+        <CardBody>
+          <EpicenterMap points={visiblePoints} loadedIds={loadedIds} onInspectEvent={onInspectEvent} />
+          <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-slate-600">
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Tinggi (M ≥ 6, tsunami, GDACS Orange/Red)</span>
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Sedang (M ≥ 5, MMI ≥ IV)</span>
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-sky-600" /> Rendah</span>
+              <span className="inline-flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full border border-slate-900" /> Dicatat 3 lembaga</span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setMultiOnly((v) => !v)}
-              aria-pressed={multiOnly}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                multiOnly
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              Lintas Lembaga (&gt;1)
-            </button>
+            {topMultiEvent && (
+              <LinkButton onClick={() => onInspectEvent(topMultiEvent.event_id)}>
+                Contoh 3 lembaga: M{num(topMultiEvent.magnitude, 1)}
+              </LinkButton>
+            )}
           </div>
-        </div>
+        </CardBody>
+      </Card>
 
-        <EpicenterMap points={visiblePoints} loadedIds={loadedIds} onInspectEvent={onInspectEvent} />
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-600" /> Tinggi (M &ge; 6,0 / Tsunami / Orange-Red)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-600" /> Sedang (M &ge; 5,0 / MMI &ge; IV)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-600" /> Rendah
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full border border-slate-900" /> Tercatat 3 lembaga
-            </span>
-          </div>
-          {topMultiEvent && (
-            <button
-              type="button"
-              onClick={() => onInspectEvent(topMultiEvent.event_id)}
-              className="font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900 whitespace-nowrap"
-            >
-              Lacak contoh gempa 3 lembaga: M {topMultiEvent.magnitude} {topMultiEvent.region}
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* Secondary Row: 24-Month Summary Chart + Recent High Alerts */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <section className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Ringkasan Bulanan Kejadian Gempa (v_daily_earthquake_summary)
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Agregasi 24 bulan · Batang terang: total kejadian, batang gelap: terkonfirmasi &gt; 1 lembaga
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-5 flex h-52 items-end gap-1.5 overflow-x-auto pb-1" aria-label="Grafik batang bulanan gempa bumi">
-            {snapshot.monthly_summary.map((m) => {
-              const totalH = Math.max(8, Math.round((m.total_events / maxMonthly) * 165));
-              const multiH = Math.max(3, Math.round((m.multi_source_confirmed / maxMonthly) * 165));
-              return (
-                <div key={m.month} className="group flex min-w-[26px] flex-1 flex-col items-center">
-                  <span className="mb-1 font-mono text-[10px] text-slate-500 tabular-nums">
-                    {m.total_events}
-                  </span>
-                  <div className="relative flex w-full max-w-[22px] items-end justify-center rounded-t bg-slate-200" style={{ height: `${totalH}px` }}>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <CardHeader
+            title="Kejadian per bulan"
+            description="Batang terang: semua kejadian. Batang gelap: yang dicatat lebih dari satu lembaga."
+            actions={<Chip>{num(snapshot.monthly_summary.length)} bulan</Chip>}
+          />
+          <CardBody>
+            <div className="flex h-56 items-end gap-1.5 overflow-x-auto pb-1" aria-label="Grafik kejadian per bulan">
+              {snapshot.monthly_summary.map((m) => {
+                const totalH = Math.max(8, Math.round((m.total_events / maxMonthly) * 170));
+                const multiH = Math.max(3, Math.round((m.multi_source_confirmed / maxMonthly) * 170));
+                return (
+                  <div key={m.month} className="flex min-w-[26px] flex-1 flex-col items-center">
+                    <span className="mb-1 font-mono text-[10px] tabular-nums text-slate-500">{m.total_events}</span>
                     <div
-                      className="w-full rounded-t bg-slate-900"
-                      style={{ height: `${multiH}px` }}
-                      title={`${m.month}: ${m.total_events} gempa (${m.multi_source_confirmed} lintas lembaga, M maks ${m.max_magnitude})`}
-                    />
+                      className="relative flex w-full max-w-[22px] items-end justify-center rounded-t-md bg-slate-200"
+                      style={{ height: `${totalH}px` }}
+                      title={`${m.month}: ${m.total_events} kejadian, ${m.multi_source_confirmed} lintas lembaga, M maks ${m.max_magnitude}`}
+                    >
+                      <div className="w-full rounded-t-md bg-slate-900" style={{ height: `${multiH}px` }} />
+                    </div>
+                    <span className="mt-2 font-mono text-[10px] tabular-nums text-slate-500">{m.month.slice(2)}</span>
                   </div>
-                  <span className="mt-1.5 font-mono text-[10px] text-slate-500 tabular-nums">
-                    {m.month.slice(2)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                );
+              })}
+            </div>
+          </CardBody>
+        </Card>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="border-b border-slate-100 pb-3">
-            <h2 className="text-base font-semibold text-slate-900">Peringatan Tinggi Terbaru (alerts)</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Hasil wildcard routing <code className="text-slate-700">clean.*.tinggi</code> ({summary.alerts_count} rekaman)
-            </p>
-          </div>
-          <ul className="mt-3 divide-y divide-slate-100">
-            {snapshot.alerts.slice(0, 6).map((a) => (
-              <li key={a.alert_id} className="py-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-red-700 tabular-nums">
-                    M {a.magnitude?.toFixed(1) ?? '-'}
-                  </span>
-                  <span className="font-mono text-slate-500 tabular-nums">
+        <Card>
+          <CardHeader
+            title="Peringatan tingkat tinggi"
+            description={<>Diterima antrean q.alert lewat binding <code>clean.*.tinggi</code>.</>}
+            actions={<Chip>{num(s.alerts_count)} alert</Chip>}
+          />
+          <CardBody>
+            <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200">
+              {alerts.rows.map((a) => (
+                <li key={a.alert_id} className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-[14px] font-semibold">M{num(a.magnitude, 1)}</span>
+                    <SevBadge sev={a.severity} />
+                  </div>
+                  <div className="mt-1 text-[13px] font-medium leading-snug">{a.region}</div>
+                  <div className="mt-1 font-mono text-xs text-slate-500">
                     {a.source.toUpperCase()} · {formatUtcTimestamp(a.event_time).slice(0, 16)}
-                  </span>
-                </div>
-                <div className="mt-1 truncate font-medium text-slate-800">{a.region}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <Pagination {...alerts} unit="alert" />
+          </CardBody>
+        </Card>
       </div>
-    </div>
+    </Page>
   );
 }

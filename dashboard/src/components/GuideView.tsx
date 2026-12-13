@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import type { EtlSnapshot, TraceReport } from '../types/etl';
 import { formatUtcTimestamp } from '../utils/seismicUtils';
+import { Card, Stat, Table, TD, TD_MONO, TH } from './ui';
 
 export type TabKey = 'guide' | 'overview' | 'events' | 'nlp' | 'topology';
 
@@ -88,7 +89,7 @@ function Step({ id, num, title, lead, children, aside, more }: {
         <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-accent px-2 text-sm font-semibold text-white">{num}</span>
         <span className="text-sm font-medium text-slate-500">{lead}</span>
       </div>
-      <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-[28px]">{title}</h2>
+      <h2 className="mt-3 text-xl font-semibold leading-snug tracking-tight">{title}</h2>
       <div className="mt-6 grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="space-y-3 text-[15px] leading-relaxed text-slate-700">
           {children}
@@ -153,22 +154,8 @@ function SectionHead({ id, num, title, lead }: { id: string; num: string; title:
   return (
     <div id={id} className="scroll-mt-6 px-1 pt-8">
       <div className="text-sm font-semibold text-accent">{num}</div>
-      <h2 className="mt-1 text-3xl font-semibold tracking-tight sm:text-[34px]">{title}</h2>
-      <p className="mt-2 max-w-3xl text-[16px] leading-relaxed text-slate-600">{lead}</p>
-    </div>
-  );
-}
-
-function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 ${className}`}>{children}</div>;
-}
-
-function Stat({ label, value, sub, hi }: { label: string; value: string; sub?: string; hi?: boolean }) {
-  return (
-    <div className={`rounded-2xl p-5 ${hi ? 'bg-accent text-white' : 'border border-slate-200 bg-white'}`}>
-      <div className={`text-sm ${hi ? 'text-white/85' : 'text-slate-500'}`}>{label}</div>
-      <div className="mt-1 font-mono text-3xl font-medium tabular-nums">{value}</div>
-      {sub && <div className={`mt-1 text-[13px] ${hi ? 'text-white/85' : 'text-slate-500'}`}>{sub}</div>}
+      <h2 className="mt-1 text-3xl font-semibold tracking-tight">{title}</h2>
+      <p className="mt-2 max-w-3xl text-[15px] leading-relaxed text-slate-600">{lead}</p>
     </div>
   );
 }
@@ -290,33 +277,31 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
         lead="Tanpa penyatuan, gempa yang sama muncul tiga kali dengan waktu, angka, bahasa, dan nama tempat berbeda. Contoh nyata dari data kami:" />
       {t && (
         <Card>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-[14px]">
-              <thead className="text-xs text-slate-500">
-                <tr>
-                  <th className="pb-3 pr-4 font-normal">Lembaga</th>
-                  <th className="pb-3 pr-4 font-normal">Format</th>
-                  <th className="pb-3 pr-4 font-normal">Waktu tercatat</th>
-                  <th className="pb-3 pr-4 font-normal">Magnitudo</th>
-                  <th className="pb-3 pr-4 font-normal">Kedalaman</th>
-                  <th className="pb-3 font-normal">Lokasi menurut lembaga</th>
-                </tr>
-              </thead>
-              <tbody>
-                {t.reports.map((r) => (
-                  <tr key={r.source} className="border-t border-slate-200 align-top">
-                    <td className="py-3 pr-4 font-semibold">{NAME[r.source]}</td>
-                    <td className="py-3 pr-4 text-slate-600">{r.format.toUpperCase()}</td>
-                    <td className="py-3 pr-4 font-mono text-[13px]">{r.clean.event_time.replace('T', ' ').replace('Z', '')}</td>
-                    <td className="py-3 pr-4 font-mono text-[13px]">{r.clean.magnitude}</td>
-                    <td className="py-3 pr-4 font-mono text-[13px]">{r.clean.depth_km} km</td>
-                    <td className="py-3 font-mono text-[13px] text-slate-600">“{String(r.raw[RAW_TEXT[r.source]] ?? '')}”</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-[15px]">
+          <Table
+            minWidth={760}
+            head={
+              <>
+                <th className={TH}>Lembaga</th>
+                <th className={TH}>Format</th>
+                <th className={TH}>Waktu tercatat</th>
+                <th className={TH}>Magnitudo</th>
+                <th className={TH}>Kedalaman</th>
+                <th className={TH}>Lokasi menurut lembaga</th>
+              </>
+            }
+          >
+            {t.reports.map((r) => (
+              <tr key={r.source}>
+                <td className={`${TD} font-semibold`}>{NAME[r.source]}</td>
+                <td className={`${TD} text-slate-600`}>{r.format.toUpperCase()}</td>
+                <td className={TD_MONO}>{r.clean.event_time.replace('T', ' ').replace('Z', '')}</td>
+                <td className={TD_MONO}>{r.clean.magnitude}</td>
+                <td className={TD_MONO}>{r.clean.depth_km} km</td>
+                <td className={`${TD} font-mono text-slate-600`}>“{String(r.raw[RAW_TEXT[r.source]] ?? '')}”</td>
+              </tr>
+            ))}
+          </Table>
+          <p className="mt-6 rounded-2xl bg-slate-50 p-4 text-[15px]">
             Waktu berselisih 2 detik, magnitudo berbeda 0,3, kedalaman 10 km lawan 42 km, dan BMKG menyebut Sangihe sementara dua lembaga lain
             menyebut Filipina. Seismara harus tahu bahwa ketiganya <b>satu gempa yang sama</b>. Gempa inilah yang kita ikuti di seluruh halaman.
           </p>
@@ -326,9 +311,9 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* 2. Input */}
       <SectionHead id="input" num="2 · Input" title="Data apa yang diambil, dari mana, dan bagaimana"
         lead={`Dua cara masuk, satu jalur. Data terbaru diambil berkala oleh scheduler. Data dua tahun (${snapshot.period}) diunduh sekali ke data/raw/ lalu diputar ulang oleh src/replay.py ke exchange yang sama.`} />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {SOURCES.map((src) => (
-          <Card key={src.key} className="!p-6">
+          <Card key={src.key}>
             <div className="flex items-baseline justify-between gap-2">
               <div className="text-xl font-semibold">{src.name}</div>
               <div className="font-mono text-sm text-slate-500">{fmt(s.raw_by_source[src.key])} rekaman</div>
@@ -348,11 +333,11 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       </div>
       {t && (
         <Card>
-          <h3 className="text-xl font-semibold">Seperti apa data yang diterima</h3>
+          <h2 className="text-xl font-semibold leading-snug tracking-tight">Seperti apa data yang diterima</h2>
           <p className="mt-1 text-slate-600">
             Payload asli gempa contoh, persis seperti dikirim lembaga. Kolom yang disorot adalah yang dibaca sistem; sisanya tetap disimpan di arsip.
           </p>
-          <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
             {t.reports.map((r) => <RawPayload key={r.source} r={r} />)}
           </div>
         </Card>
@@ -361,7 +346,7 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* 3. Proses */}
       <SectionHead id="proses" num="3 · Proses ETL" title="Empat tahap, masing-masing program terpisah"
         lead="Tahap-tahap tidak saling memanggil; mereka hanya bertukar pesan lewat RabbitMQ. Tahap yang lambat atau mati tidak menghentikan yang lain, dan Transform serta Load bisa digandakan tanpa mengubah kode." />
-      <Card className="!p-5">
+      <Card>
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           {pipeline.map(([name, sub, ex], i) => (
             <div key={name} className="flex items-center gap-2">
@@ -574,7 +559,7 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* 4. Output */}
       <SectionHead id="output" num="4 · Output" title="Hasilnya: satu catatan per gempa yang bisa dipercaya"
         lead={`Seluruh data ${snapshot.period} setelah melewati pipeline.`} />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Kejadian unik" value={fmt(s.events_count)} sub={`dari ${fmt(s.clean_reports_count)} laporan`} />
         <Stat label="Dikonfirmasi >1 lembaga" value={fmt(s.multi_source_confirmed_count)} sub={`2 lembaga ${fmt(s.two_source_count)} · 3 lembaga ${fmt(s.three_source_count)}`} hi />
         <Stat label="Peringatan tingkat tinggi" value={fmt(s.alerts_count)} sub="lewat clean.*.tinggi" />
@@ -590,7 +575,7 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
         <More onClick={() => onNavigate('topology')}>Enam skenario benchmark</More>
       </div>
       <Card>
-        <h3 className="text-xl font-semibold">Kenapa hasilnya bisa dipercaya</h3>
+        <h2 className="text-xl font-semibold leading-snug tracking-tight">Kenapa hasilnya bisa dipercaya</h2>
         <div className="mt-4 divide-y divide-slate-200">
           {quality.map(([title, body]) => (
             <div key={title} className="grid grid-cols-1 gap-1 py-3 md:grid-cols-[18rem_minmax(0,1fr)] md:gap-6">
@@ -604,7 +589,7 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* Snapshot */}
       <section id="snapshot" className="scroll-mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-6 sm:p-8">
         <div className="text-sm font-semibold text-amber-800">Tentang snapshot</div>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Angka di situs ini adalah potret, bukan data live</h2>
+        <h2 className="mt-1 text-xl font-semibold leading-snug tracking-tight">Angka di situs ini adalah potret, bukan data live</h2>
         <div className="mt-4 grid grid-cols-1 gap-6 text-[15px] leading-relaxed text-slate-800 md:grid-cols-3">
           <div>
             <div className="font-semibold">Apa</div>
@@ -633,8 +618,8 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* FAQ */}
       <section id="faq" className="scroll-mt-6 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="text-sm font-semibold text-accent">FAQ</div>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Pertanyaan yang sering muncul</h2>
-        <div className="mt-5 divide-y divide-slate-200 border-y border-slate-200">
+        <h2 className="mt-1 text-xl font-semibold leading-snug tracking-tight">Pertanyaan yang sering muncul</h2>
+        <div className="mt-6 divide-y divide-slate-200 border-y border-slate-200">
           {faq.map(([q, a, tab]) => (
             <details key={q} className="group py-1">
               <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium">
@@ -653,9 +638,9 @@ export function GuideView({ snapshot, onNavigate }: GuideViewProps) {
       {/* Replikasi */}
       <section id="replikasi" className="scroll-mt-6 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="text-sm font-semibold text-accent">Replikasi</div>
-        <h2 className="mt-1 text-2xl font-semibold tracking-tight">Menjalankan ulang di laptop sendiri</h2>
+        <h2 className="mt-1 text-xl font-semibold leading-snug tracking-tight">Menjalankan ulang di laptop sendiri</h2>
         <p className="mt-2 text-slate-600">Semua layanan berjalan di Docker; selain Docker Desktop dan Python, tidak ada yang perlu dipasang manual.</p>
-        <ol className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ol className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
           {steps.map(([title, cmd], i) => (
             <li key={title} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3">
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold">{i + 1}</span>

@@ -1,158 +1,129 @@
 import type { EtlSnapshot } from '../types/etl';
+import { Card, CardBody, CardHeader, Chip, Page, Pagination, Table, TD, TD_MONO, TD_R, TH, TH_R, num, usePaged } from './ui';
 
 interface TopologyBenchViewProps {
   snapshot: EtlSnapshot;
 }
 
 export function TopologyBenchView({ snapshot }: TopologyBenchViewProps) {
-  const scaleBench = snapshot.benchmarks.filter((b) => b.scenario_id === 1 || b.scenario_id === 2);
-  const maxTp = Math.max(...scaleBench.map((b) => b.avg_throughput_msg_s), 1);
+  const s = snapshot.summary;
+  const scale = snapshot.benchmarks.filter((b) => b.scenario_id === 1 || b.scenario_id === 2);
+  const maxTp = Math.max(...scale.map((b) => b.avg_throughput_msg_s), 1);
+  const bench = usePaged(snapshot.benchmarks, 8);
 
   const exchanges = [
-    {
-      name: 'kb.jobs',
-      type: 'direct',
-      routing: 'bmkg | usgs | gdacs',
-      queues: 'q.extract.bmkg (bmkg), q.extract.usgs (usgs), q.extract.gdacs (gdacs)',
-      volume: 'Job berkala 5m / 10m / 15m',
-    },
-    {
-      name: 'kb.raw',
-      type: 'topic',
-      routing: 'raw.<sumber>.<format>',
-      queues: 'q.transform (raw.#), q.archive (raw.#)',
-      volume: `${snapshot.summary.raw_total.toLocaleString('id-ID')} pesan x 2 konsumen`,
-    },
-    {
-      name: 'kb.clean',
-      type: 'topic',
-      routing: 'clean.<jenis>.<tingkat>',
-      queues: 'q.load (clean.#), q.alert (clean.*.tinggi)',
-      volume: `${snapshot.summary.clean_reports_count.toLocaleString('id-ID')} clean · ${snapshot.summary.alerts_count} alert`,
-    },
-    {
-      name: 'kb.dlx',
-      type: 'fanout',
-      routing: '"" (string kosong)',
-      queues: 'q.dead',
-      volume: `${snapshot.summary.dead_count} pesan ditolak`,
-    },
+    { name: 'kb.jobs', type: 'direct', key: 'bmkg · usgs · gdacs', queues: 'q.extract.bmkg, q.extract.usgs, q.extract.gdacs', load: 'job tiap 5 / 10 / 15 menit' },
+    { name: 'kb.raw', type: 'topic', key: 'raw.<lembaga>.<format>', queues: 'q.transform (raw.#), q.archive (raw.#)', load: `${num(s.raw_total)} pesan × 2 antrean` },
+    { name: 'kb.clean', type: 'topic', key: 'clean.<jenis>.<tingkat>', queues: 'q.load (clean.#), q.alert (clean.*.tinggi)', load: `${num(s.clean_reports_count)} bersih · ${num(s.alerts_count)} alert` },
+    { name: 'kb.dlx', type: 'fanout', key: '(tanpa key)', queues: 'q.dead', load: `${num(s.dead_count)} ditolak` },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* RabbitMQ Exchange & Queue Topology */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Topologi Kanal RabbitMQ (4 Exchange · 8 Queue · Durable + Manual Ack + Prefetch 20)
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Mengacu kontrak <code className="text-slate-700">docs/MESSAGE_CONTRACT.md</code> &amp; <code className="text-slate-700">src/common/rabbitmq.py</code>
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-4 py-2.5 font-semibold">Exchange</th>
-                <th className="px-4 py-2.5 font-semibold">Tipe</th>
-                <th className="px-4 py-2.5 font-semibold">Pola Routing Key</th>
-                <th className="px-4 py-2.5 font-semibold">Queue &amp; Binding Key</th>
-                <th className="px-4 py-2.5 font-semibold">Volume Dataset</th>
+    <Page
+      title="Kanal & benchmark"
+      description="Bagaimana pesan dialirkan antar-tahap di RabbitMQ, dan seberapa cepat serta tahan pipeline ini dibanding versi sekuensial tanpa broker. Semua angka benchmark adalah hasil eksekusi nyata, rata-rata 3 kali ulang."
+    >
+      <Card>
+        <CardHeader
+          title="Topologi RabbitMQ"
+          description={<>4 exchange dan 8 antrean, semuanya durable dengan ack manual dan prefetch 20. Kontraknya ada di <code>docs/MESSAGE_CONTRACT.md</code>.</>}
+          actions={<><Chip>4 exchange</Chip><Chip>8 antrean</Chip></>}
+        />
+        <CardBody>
+          <Table
+            minWidth={860}
+            head={
+              <>
+                <th className={TH}>Exchange</th>
+                <th className={TH}>Tipe</th>
+                <th className={TH}>Routing key</th>
+                <th className={TH}>Antrean (binding)</th>
+                <th className={TH_R}>Volume data</th>
+              </>
+            }
+          >
+            {exchanges.map((ex) => (
+              <tr key={ex.name} className="hover:bg-slate-50">
+                <td className={`${TD_MONO} font-semibold`}>{ex.name}</td>
+                <td className={TD}><Chip>{ex.type}</Chip></td>
+                <td className={`${TD_MONO} text-slate-600`}>{ex.key}</td>
+                <td className={`${TD} font-mono text-[12px] text-slate-600`}>{ex.queues}</td>
+                <td className={`${TD} whitespace-nowrap text-right`}>{ex.load}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {exchanges.map((ex) => (
-                <tr key={ex.name} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono font-semibold text-slate-900">{ex.name}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-700">{ex.type}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-700">{ex.routing}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-600">{ex.queues}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-900 tabular-nums">{ex.volume}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            ))}
+          </Table>
+        </CardBody>
+      </Card>
 
-      {/* Throughput Comparison Chart */}
-      <section className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="flex flex-col gap-1 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Benchmark Penskalaan Worker (Skenario 1 vs Skenario 2 · 3 Kali Pengulangan)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Mesin uji: {snapshot.environment.os} · {snapshot.environment.cpu_count} vCPU · Python {snapshot.environment.python}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-4 space-y-3">
-          {scaleBench.map((b) => {
-            const widthPct = Math.max(8, Math.round((b.avg_throughput_msg_s / maxTp) * 100));
+      <Card>
+        <CardHeader
+          title="Throughput: sekuensial vs RabbitMQ"
+          description={`Beban burst ${num(s.raw_total)} pesan. Mesin uji: ${snapshot.environment.os}, ${snapshot.environment.cpu_count} CPU logis, Python ${snapshot.environment.python}.`}
+          actions={<Chip>pesan per detik</Chip>}
+        />
+        <CardBody className="space-y-4">
+          {scale.map((b) => {
+            const seq = b.scenario_id === 1;
             return (
-              <div key={`${b.scenario_id}-${b.parameter}`} className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12">
-                <div className="text-xs font-medium text-slate-700 sm:col-span-4">{b.scenario_name}</div>
-                <div className="sm:col-span-6">
-                  <div className="h-6 w-full overflow-hidden rounded bg-slate-100">
-                    <div
-                      className="h-full rounded bg-slate-900 transition-all"
-                      style={{ width: `${widthPct}%` }}
-                    />
-                  </div>
+              <div key={`${b.scenario_id}-${b.parameter}`} className="grid grid-cols-1 items-center gap-2 md:grid-cols-[16rem_minmax(0,1fr)_6rem] md:gap-4">
+                <div className="text-[14px] font-medium">{b.scenario_name}</div>
+                <div className="h-8 overflow-hidden rounded-lg bg-slate-100">
+                  <div
+                    className={`h-full rounded-lg ${seq ? 'bg-slate-400' : 'bg-accent'}`}
+                    style={{ width: `${Math.max(4, (b.avg_throughput_msg_s / maxTp) * 100)}%` }}
+                  />
                 </div>
-                <div className="font-mono text-xs font-semibold text-slate-900 tabular-nums sm:col-span-2 sm:text-right">
-                  {b.avg_throughput_msg_s.toLocaleString('id-ID')} msg/s
-                </div>
+                <div className="font-mono text-[14px] font-medium tabular-nums md:text-right">{num(b.avg_throughput_msg_s, 1)}</div>
               </div>
             );
           })}
-        </div>
-      </section>
+          <p className="pt-2 text-[13px] text-slate-500">
+            Abu-abu: satu proses tanpa broker. Oranye: RabbitMQ dengan jumlah pasangan worker Transform + Load berbeda.
+          </p>
+        </CardBody>
+      </Card>
 
-      {/* Complete 6-Scenario Benchmark Table */}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Rekapitulasi 6 Skenario Benchmark &amp; Ketahanan (<code className="text-slate-700">docs/charts/benchmark.csv</code>)
-          </h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-4 py-2.5 font-semibold">Skenario</th>
-                <th className="px-4 py-2.5 font-semibold">Parameter</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Durasi (s)</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Throughput</th>
-                <th className="px-4 py-2.5 font-semibold text-right">p50 / p95 (ms)</th>
-                <th className="px-4 py-2.5 font-semibold text-right">Hilang</th>
-                <th className="px-4 py-2.5 font-semibold">Kesimpulan &amp; Penyebab</th>
+      <Card>
+        <CardHeader
+          title="Rekap 6 skenario"
+          description={<>Sumber: <code>docs/charts/benchmark.csv</code>. Latensi p50/p95 hanya diukur pada skenario yang mencatat waktu per pesan.</>}
+          actions={<Chip>{num(snapshot.benchmarks.length)} konfigurasi</Chip>}
+        />
+        <CardBody>
+          <Table
+            minWidth={1040}
+            head={
+              <>
+                <th className={TH}>Skenario</th>
+                <th className={TH}>Parameter</th>
+                <th className={TH_R}>Durasi</th>
+                <th className={TH_R}>Throughput</th>
+                <th className={TH_R}>p50 / p95</th>
+                <th className={TH_R}>Hilang</th>
+                <th className={TH}>Catatan</th>
+              </>
+            }
+          >
+            {bench.rows.map((b, i) => (
+              <tr key={`${b.scenario_id}-${b.parameter}-${i}`} className="hover:bg-slate-50">
+                <td className={`${TD} font-medium`}>
+                  <span className="mr-2 font-mono text-xs text-slate-400">S{b.scenario_id}</span>
+                  {b.scenario_name}
+                </td>
+                <td className={`${TD} font-mono text-[12px] text-slate-600`}>{b.parameter}</td>
+                <td className={TD_R}>{b.avg_duration_s ? `${num(b.avg_duration_s, 2)} dtk` : '-'}</td>
+                <td className={TD_R}>{b.avg_throughput_msg_s ? `${num(b.avg_throughput_msg_s, 1)}/dtk` : '-'}</td>
+                <td className={TD_R}>
+                  {b.p50_latency_ms || b.p95_latency_ms ? `${num(b.p50_latency_ms, 1)} / ${num(b.p95_latency_ms, 1)} ms` : <span className="font-sans text-slate-400">tidak diukur</span>}
+                </td>
+                <td className={`${TD_R} font-semibold text-emerald-700`}>{num(b.lost_messages)}</td>
+                <td className={`${TD} min-w-[16rem] text-slate-600`}>{b.notes}</td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {snapshot.benchmarks.map((b, idx) => (
-                <tr key={idx} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">{b.scenario_name}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-slate-600">{b.parameter}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">{b.avg_duration_s}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">{b.avg_throughput_msg_s} msg/s</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono tabular-nums">
-                    {b.p50_latency_ms || b.p95_latency_ms ? `${b.p50_latency_ms} / ${b.p95_latency_ms}` : 'tidak diukur'}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold text-emerald-700 tabular-nums">
-                    {b.lost_messages}
-                  </td>
-                  <td className="max-w-sm px-4 py-2.5 text-slate-600">{b.notes}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+            ))}
+          </Table>
+          <Pagination {...bench} unit="konfigurasi" />
+        </CardBody>
+      </Card>
+    </Page>
   );
 }
