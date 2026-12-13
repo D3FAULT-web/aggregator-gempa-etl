@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookOpen, GitMerge, Languages, Map as MapIcon, Menu, Network, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import rawSnapshot from './data/etl_snapshot.json';
 import type { EtlSnapshot } from './types/etl';
@@ -9,6 +9,10 @@ import { TopologyBenchView } from './components/TopologyBenchView';
 import { GUIDE_SECTIONS, GuideView, type TabKey } from './components/GuideView';
 
 const snapshot = rawSnapshot as unknown as EtlSnapshot;
+
+const longDate = (iso: string) =>
+  new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const [PERIOD_START, PERIOD_END] = snapshot.period.split(' s.d. ');
 
 const NAV: Array<{ key: TabKey; label: string; icon: typeof BookOpen }> = [
   { key: 'guide', label: 'Alur sistem', icon: BookOpen },
@@ -23,6 +27,38 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [open, setOpen] = useState(true); // desktop: lebar penuh atau ikon saja
   const [drawer, setDrawer] = useState(false); // layar kecil
+  const [section, setSection] = useState<string>(GUIDE_SECTIONS[0][0]);
+
+  // Scrollspy: bagian aktif = bagian terakhir yang judulnya sudah melewati 35% tinggi layar.
+  useEffect(() => {
+    if (activeTab !== 'guide') return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight * 0.35;
+      let current = GUIDE_SECTIONS[0][0];
+      for (const [id] of GUIDE_SECTIONS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      // di dasar halaman, bagian terakhir dianggap aktif walau judulnya belum sampai garis
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+        current = GUIDE_SECTIONS[GUIDE_SECTIONS.length - 1][0];
+      }
+      setSection(current);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [activeTab]);
 
   const navigate = (tab: TabKey, eventId?: number) => {
     if (eventId !== undefined) setSelectedEventId(eventId);
@@ -67,7 +103,12 @@ export default function App() {
                     key={id}
                     type="button"
                     onClick={() => goSection(id)}
-                    className="block min-h-8 w-full rounded-lg px-2 text-left text-[13px] text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                    aria-current={section === id ? 'location' : undefined}
+                    className={`relative block min-h-8 w-full rounded-lg px-2 text-left text-[13px] transition-colors ${
+                      section === id
+                        ? 'bg-accent-soft font-semibold text-accent before:absolute before:-left-[13px] before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-accent'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
                   >
                     {label}
                   </button>
@@ -115,9 +156,21 @@ export default function App() {
         )}
         {nav(open)}
         {open && (
-          <div className="border-t border-slate-200 p-4 text-xs leading-relaxed text-slate-500">
-            Snapshot {snapshot.generated_at.slice(0, 10)} · data {snapshot.period}
-          </div>
+          <dl className="space-y-2 border-t border-slate-200 p-4 text-xs leading-snug">
+            <div>
+              <dt className="text-slate-400">Snapshot</dt>
+              <dd className="font-medium text-slate-700">{longDate(snapshot.generated_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-400">Data</dt>
+              <dd className="font-medium text-slate-700">{longDate(PERIOD_START)} – {longDate(PERIOD_END)}</dd>
+            </div>
+            <div className="text-slate-500">
+              Kelompok 4 · Kelas 2026B
+              <br />
+              Komputasi Berbasis Jaringan
+            </div>
+          </dl>
         )}
       </aside>
 
