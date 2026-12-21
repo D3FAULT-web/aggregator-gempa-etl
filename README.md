@@ -120,3 +120,17 @@ aggregator-gempa-etl/
    npm run dev
    ```
    Untuk deploy ke Vercel, atur **Root Directory** pada proyek Vercel ke `dashboard` (`vercel.json` sudah tersedia).
+
+
+
+   Penutup
+
+Proyek Sistem Aggregator Data Gempa Bumi (BMKG, USGS, GDACS) — v3.1 Hybrid dikembangkan sebagai implementasi konsep Komputasi Berbasis Jaringan melalui integrasi teknologi Extract, Transform, Load (ETL), message broker RabbitMQ, basis data PostgreSQL, serta pemrosesan data secara terdistribusi. Sistem ini dirancang untuk mengintegrasikan data gempa bumi dan peringatan bencana dari berbagai sumber ke dalam satu pipeline yang terstruktur, terukur, dan dapat dikembangkan lebih lanjut.
+
+Melalui pengujian otomatis, pemrosesan dataset historis, enam skenario benchmark, serta dashboard web interaktif, proyek ini diharapkan dapat menjadi demonstrasi penerapan sistem agregasi data berbasis message-driven architecture yang andal dan skalabel.
+
+Terima kasih telah mengunjungi repositori ini.
+
+Developed by Kelompok 4 — Mahasiswa S2 Informatika, Fakultas Teknik, Universitas Negeri Surabaya.
+
+
